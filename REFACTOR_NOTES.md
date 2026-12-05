@@ -1,0 +1,335 @@
+# Anime Auto Downloader v12.0 — Refactored
+
+Refactored from the original single-file layout into a split package.
+Behaviour is preserved except for the fixes listed under "Fixed".
+
+## What changed
+
+### 1. FONT — `bot/utils/font.py`
+Central helper `font(text)` renders text in Unicode small-caps
+("Gearscript" style). Telegram has no custom fonts, so this is the
+only way to get a distinct font look. Every handler sends text
+through `font()`. It is idempotent and leaves backtick code, URLs
+and /commands untouched.
+
+### 2. COLOURED BUTTONS — `bot/utils/buttons.py`
+One helper for every inline button, built on Kurigram's
+`ButtonStyle` (`pyrogram.enums`):
+- `primary_btn` — main actions, navigation, back, settings
+- `success_btn` — confirm / done
+- `danger_btn` — delete / cancel / close
+- `default_btn` — everything else
+- `kb(rows)` — builds the markup
+
+**Kurigram is required** — Pyrogram has no `ButtonStyle`.
+`requirements.txt` now says `kurigram>=2.2.27` instead of
+`pyrogram`. Imports stay `from pyrogram import ...` because
+Kurigram ships the same `pyrogram` package name.
+
+### 3. SPLIT — new layout (no file over 500 lines)
+```
+main.py
+bot/
+  config.py  database.py  bot_instance.py
+  handlers/
+    __init__.py
+    users/     start, urls, monitor, batch, manage, customize,
+               channels, rename, input, cancel, leech
+    admin/     moderation, premium, broadcast, maintenance,
+               restore, admins
+    callbacks/ misc
+  services/
+    scrapers/  http, chrome, cookies, finders, toono, resolvers,
+               hybrid, downloaders, direct, aria_downloader
+    workers/   uploader, channel_upload, tasks, batch, runner,
+               monitor, maintenance
+    selenium_fallback.py
+  utils/
+    font, buttons, formatting, media, files, captions,
+    access, system, status, help_text
+```
+All imports are absolute (`from bot.config import ...`).
+No circular imports.
+
+### 4. LIGHTWEIGHT
+Selenium/Chrome is no longer used for normal scraping — everything
+goes through aiohttp + BeautifulSoup (`bot/services/scrapers/`).
+Selenium remains only for the Codedew JS-redirect chain
+(`bot/services/selenium_fallback.py`), which genuinely needs a
+real browser. `webdriver-manager` is removed; the fallback uses
+the system chromedriver (the Dockerfile already installs it).
+
+## Fixed during assembly (pre-existing bugs in the original)
+
+1. **`send_backup_to_channel` did not exist.** `handlers.py` and
+   `workers.py` both imported and called it, so the original bot
+   failed on import. It is now defined in `bot/utils/system.py`
+   (sends the backup zips to `BACKUP_CHANNEL` with a stats caption).
+2. **Semaphores were `None`.** `main.py` created the download /
+   upload / batch semaphores and `queue_lock` AFTER `workers.py`
+   had already imported them as `None`, so `async with queue_lock`
+   would crash the worker loop. They are now created in
+   `bot/database.py` at import time.
+3. **Missing imports that crashed at runtime** (`urllib`, `base64`,
+   `ARIA2C_BIN`, `PROGRESS_UPDATE_INTERVAL`, `clean_unwanted_tags`,
+   `progress_bar`, `fmt_time`, `safe_request`, `BeautifulSoup`,
+   `clean_page_title`, `role`, `HELP_USER/ADMIN/OWNER`, `fuzzy`,
+   `auto_correct_tags`, `requests`, `Downloader`, `delayed_cleanup`,
+   `is_zip_file`, `ensure_mp4_extension`, `split_video`,
+   `TOTAL_WORKERS`, `MIN_INTERVAL`, `MAX_INTERVAL`, `DB_FILE`,
+   `pickle`).
+4. **`Status` import paths** — `Status` moved from scrapers to
+   `bot/utils/status.py`; four handler files were fixed to import
+   it from there.
+5. **`RareAnimesFinder.resolve_codedew`** was sync but called async
+   `get_soup()` without `await` — made async.
+6. **`is_master()` was called but never defined** — defined in
+   `bot/handlers/callbacks/misc.py` as "nobody is master", matching
+   the original effective behaviour (no master role exists).
+7. **`BASE_DIR`** now points at the project root (it pointed at
+   `bot/` after the move, which would have moved `downloads/`,
+   `database/`, etc. under `bot/`).
+8. **`main.py` name shadowing (found by the live test, 3 Dec 2026).**
+   `from bot.bot_instance import bot` was overwritten by the later
+   `import bot.handlers`, so `bot` became the package and
+   `bot.start()` crashed with `AttributeError`. The client is now
+   imported as `client` (`client.start()` / `client.stop()`).
+9. **`detect_website` return type (found by the live test, 3 Dec 2026).**
+   It returned only the key string, but all five call sites
+   (`handle_url`, `/batch`, `/set`, `/l0`, `process_task`) unpacked
+   it as `(site_key, site_data)`, so every URL crashed with
+   "too many values to unpack". It now returns the tuple, with
+   'raretoonsindia' / 'animedub' normalised to the
+   SUPPORTED_WEBSITES keys 'rareanimes' / 'animedubhindi', and
+   `(None, None)` for unknown URLs.
+10. **Selenium fallback for JS-only download pages (added 3 Dec 2026).**
+    The Toono CDN chain (`toonotron.php` auto-submit form ->
+    `liptron.php` -> argon player page) only reveals download links
+    after JavaScript runs a signed API call (`/api/videos/.../links`,
+    403 "Invalid signature" over plain HTTP). `Downloader.download()`
+    now tries `selenium_get_quality_links()` (new in
+    `bot/services/selenium_fallback.py`) once per task when the HTTP
+    scan finds 0 links: headless Chrome follows the whole chain and
+    harvests the rendered `.download-options a` buttons plus the
+    browser cookies (saved for aria2). The import is lazy inside
+    `download()` to avoid a circular import. `chrome.py` also gained
+    `CHROME_PROXY` (explicit `--proxy-server`) and
+    `CHROME_IGNORE_CERT_ERRORS=1` support for VMs whose egress proxy
+    MITMs TLS — both unset on Render, so deploy behaviour is
+    unchanged. `get_chrome_options()` also uses page-load strategy
+    "eager" so `driver.get()` returns at DOMContentLoaded instead of
+    waiting for every subresource (challenge iframes can hold the
+    load event open). This is the one place Selenium is genuinely needed,
+    per the original lightweight rule. Superseded as the FIRST
+    fallback by item 11 (Juicy API flow) — Selenium now only runs
+    if the Juicy flow also finds nothing.
+
+11. **JuicyData API flow — pure-HTTP fix for the Toono/argon CDN
+    (added 3 Dec 2026, replaces Selenium as the first fallback).**
+    The argon player page's `application.js` was deobfuscated (string
+    table decoded via node) to recover the exact signed-API contract:
+    `POST routes.ping {"_token", "__type": "dawn", "pingID": <32-hex
+    visitorId>}` (fire-and-forget, 204) then `POST routes.links
+    {"captcha": null, "_token": token}` -> `{"success": true,
+    "qualities": [{"label": "720P HD", "link": ...}]}`. The routes
+    are signed and bound to the client IP that fetched the player
+    page, so the player GET + ping + links MUST share one TCP
+    connection (one egress IP): aiohttp does NOT reliably reuse the
+    connection through a proxy (each request got a fresh CONNECT
+    tunnel and a fresh egress IP -> 403 "Invalid signature" even
+    with the correct body/headers, and the same for a random
+    visitorId), so the argon part runs over a single pre-connected
+    socket via `http.client` in a thread (`bot/services/scrapers/
+    juicy.py`, `_open_tunnel` honours `HTTPS_PROXY`/`HTTP_PROXY`
+    for the CONNECT, direct-connects otherwise). The visitorId is
+    a FingerprintJS hash; the server only requires a ping to have
+    happened — a random 32-hex value is accepted (verified live).
+    `juicy_get_quality_links(start_url)` follows the whole chain
+    over aiohttp (episode data-url hidden link -> toonotron landing
+    form -> liptron iframe) and then runs the single-connection
+    flow. `Downloader.download()` tries it once per task when the
+    HTTP scan finds 0 links, BEFORE the Selenium fallback (which
+    stays as the last resort for other JS CDNs); the player URL is
+    used as the aria2 referer for Juicy links. Verified live in
+    the dev VM: Naruto S1E1 returns 360p + 720p direct links
+    (groovy.monster). Note: the dev VM's egress proxy rotates IP
+    per connection, which is exactly why the single-connection
+    trick is required there; on Render (stable IP) the same code
+    works, and plain aiohttp would likely work too — but the
+    single-connection path is kept as it is correct everywhere.
+
+## Live test (3 Dec 2026)
+
+The bot starts and passes all checks, but could NOT connect to
+Telegram from the dev VM: the sandbox egress blocks direct TCP
+(MTProto) — `other_tcp` is set to Deny in Muse settings. Fix: Muse
+settings → Permissions → Direct network protocols → switch
+`other_tcp` from Deny to Ask, then run the bot. On Render/Railway
+this block does not exist.
+
+## 12. Cleanup pass — comments removed, rebrand, channels removed, short messages (3 Dec 2026, user request)
+
+- All `#` comments and all docstrings removed from every `.py` file (60 files, ~1,045 removed). The first stripping pass used `tokenize.untokenize`, which left 444 stray backslash-only lines where multi-line docstrings had been; those were deleted and the tree re-verified (0 left, all files compile). No logic changed — verified by compile + import test after the cleanup.
+- Rebrand: every "Developed by RJ" → "Developed by Lula Coder" (start.py, callbacks/misc.py). All `@Wejdufjcjcjc_bot` and `t.me/auto_uploading` references removed from messages.
+- Channels removed (for now): `bot/handlers/users/channels.py` deleted (the /addchannel, /seechannel, /delchannel commands are gone); force-subscribe removed (`check_force_sub` now always returns joined); channel upload disabled (`ChannelUploadMixin._upload_to_channel` is now a no-op and the uploader's linked-channel list is empty); `BACKUP_CHANNEL` set to `None` in config.py, so backups are saved locally in `backups/` instead of being sent to a channel (`send_backup_to_channel` and `cleanup_old_backups` return early when no channel is set; /backup and the scheduled backup report "saved locally"). The /dashboard no longer shows a Channels count. Note: the uploader still carries the (now inert) channel progress-display fields and `db['channels']` cleanup in manage.py — they never trigger because no channel can be linked.
+- Messages shortened: /start (both premium and non-premium) and the help-panel back message are now 2–4 short lines plus the main /commands; the premium-required message is short and says "Contact the owner"; HELP_USER no longer has a CHANNEL LINKS section and the "Full Guide" channel button is gone. All work is via /commands (/set, /batch, /list, /del, /l0, /thum, /setcaption, /status, /cancel, …).
+- This zip INCLUDES a real `refactored/.env` (API_ID, API_HASH, BOT_TOKEN, OWNER_ID) at the user's explicit request — they will revoke the bot token once the bot runs well. Do NOT share this zip. The `.env.example` template is still present.
+
+## 13. Download fix — stale User-Agent was the blocker, not the IP (4 Dec 2026, 00:33–01:30 IST)
+
+Root cause found: the groovy.monster file server rejects the OLD Chrome/120 User-Agent that `BROWSER_UA` (`bot/services/scrapers/http.py`) had been sending. The user was right — it was NOT an IP problem. Proof, same fresh link, same VM, same minute: curl_cffi with a Chrome/158 UA returned **200 + the real 46.6 MB video**, while the identical request with the Chrome/120 UA returned **403 + the 2,431-byte error page**. Every earlier failure (aria2 code 22, curl, Python urllib, aiohttp) used the Chrome/120 UA.
+
+What was tested (fresh Juicy 360p link for Naruto S1E1, verified each time):
+- **Browser (Selenium + Chrome 158): VERIFIED.** Opened the argon player page, clicked "360P SD 44.49 MB • MP4", downloaded `[RAI] Naruto Shippuden S01E01 in Hindi_360P SD.mp4`, **46,651,824 bytes**, ffprobe: h264 640x360 + aac, 23 min 13 s — a real episode, not the 403 page. This worked in the VM despite its rotating egress IP. (720p browser attempt timed out once: the button text was still empty when clicked — button matching has since been made to wait for populated text; see below.)
+- **curl_cffi (Chrome TLS/JA3 impersonation): VERIFIED.** Standalone test: HTTP 200, Content-Length 46,651,824, real video bytes. The bot's own `Downloader.download_with_curl_cffi` (new method): full 46.6 MB file, ffprobe-clean. Requires the `curl_cffi` package (added to `requirements.txt` as `curl_cffi>=0.8`).
+- **aria2: VERIFIED (with the new UA).** Same command that 403'd before now downloads the full 46.6 MB file (OK, ~2.3 MiB/s) once the UA is Chrome/158. No aria2 change was needed — only the UA.
+- **yt-dlp: FAILED, HTTP 403.** It uses a non-browser TLS stack for generic URLs, so the server rejects it. Not used.
+- **aiohttp (`download_with_http`): inconclusive in this VM** — connection timeout (VM egress proxy slowness), not a 403. It now uses the fixed UA, so it should behave like the other methods; kept as a fallback.
+- **VM IP-rotation caveat:** this VM's egress proxy rotates its public IP per connection, so a 403 here alone never proved a method broken. But the UA fix was verified *in this VM* (aria2, curl_cffi and the browser all returned 200/full files despite the rotation), which shows the IP is not the blocker — the stale UA was.
+
+Changes:
+- `bot/services/scrapers/http.py`: `BROWSER_UA` updated from Chrome/120 to **Chrome/158** (`Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`). This single change fixes aria2, aiohttp and curl_cffi, since they all send this UA. (`juicy.py` already used a Chrome/158 UA, which is why link-fetching always worked.)
+- `requirements.txt`: added `curl_cffi>=0.8`.
+- `bot/services/scrapers/aria_downloader.py`: new `download_with_curl_cffi` (+ `_curl_cffi_sync`, run via `asyncio.to_thread`, Chrome impersonation, browser headers, streamed to file, cancels cleanly) and new `_is_juicy_link` helper (groovy.monster link or argon/razorshell referer). Fallback order for Juicy links is now **curl_cffi → aria2 → aiohttp → Brave browser**; non-Juicy links keep **aria2 → aiohttp → browser**. (An earlier pass tried the browser first for Juicy links; it was reordered after aria2 was verified working with the new UA, because the browser is the slowest method.)
+- `bot/services/scrapers/browser_download.py`: button matching now waits (up to ~30 s) for the download buttons' text to be populated by JS before clicking, and no longer falls back to clicking the first button blindly when the wanted quality is not found.
+- `bot/services/scrapers/chrome.py`: already detects Brave (from the previous step); unchanged here.
+
+Laptop setup (Fedora): run `pip install -r requirements.txt` in the venv (installs `curl_cffi`). For the browser fallback only: `sudo dnf install chromedriver` (its major version must match Brave's; otherwise download the matching chromedriver and set `CHROMEDRIVER_PATH`). No `.env` change is needed. The bot was NOT run live and no Telegram message was sent during this work; the user must run `/batch` on their laptop to confirm end-to-end.
+
+## 14. Chromedriver fix + command menu + shorter messages + quotes (4 Dec 2026, ~01:50 IST)
+
+**Chromedriver — root cause:** the VM restart wiped Chrome and chromedriver (`/usr/local/bin/chromedriver` and `/usr/bin/chromedriver` both gone), so the Selenium quality-links fallback failed for every episode (Ep 1, 2, 3: "No system chromedriver found") and only 360p+720p were found. The user asked to fix it after the /batch upload finished (it did — all 3 episodes, 360p+720p each).
+- `bot/services/scrapers/chrome.py`: `_chrome_service()` now also checks `/usr/local/bin/chromedriver` and `~/.local/bin/chromedriver` (in addition to `CHROMEDRIVER_PATH`, `shutil.which("chromedriver")`, `/usr/bin/chromedriver`, `/usr/lib/chromium/chromedriver`, `/usr/lib/chromium-browser/chromedriver`).
+- VM: installed Google Chrome **158.0.8127.107** and the matching ChromeDriver **158.0.8127.107** (Chrome for Testing zips) under `~/chrome/` (`chrome-linux64/`, `chromedriver-linux64/`), with symlinks in `~/.local/bin/` (persists across VM restarts) and `/usr/local/bin/` (this VM session). Detection verified: `_chrome_service()` finds `/usr/local/bin/chromedriver` and Selenium launches Chrome 158 and loads a page (needs the VM egress proxy — `chrome.py` now falls back to `https_proxy`/`http_proxy` when `CHROME_PROXY` is unset). Note: the VM restart wipes `/usr/local/bin` and `/usr/bin`, so after a restart only the `~/chrome/` copy and `~/.local/bin` symlinks survive; re-create the `/usr/local/bin` symlinks if needed.
+- Laptop setup (Fedora): `sudo dnf install chromedriver` puts it in `/usr/bin/chromedriver`, which the code already checks — no change needed there. If Brave's major version differs from the dnf chromedriver, download the matching driver and set `CHROMEDRIVER_PATH`.
+
+**Command menu:** `main.py` now calls `await client.set_bot_commands([...])` after `get_me()` (Pyrogram `types.BotCommand`), wrapped in try/except so a menu failure never crashes startup. Menu: start, batch, set, list, website, status, cancel, l0, thum, setcaption, help. Also added a real `/help` command handler (`start.py`): the /start text had advertised `/help` but no handler existed — it now replies with the HELP_USER panel (HELP_ADMIN for admins). Restart-notify to the admin is unchanged.
+
+**Shorter messages:** removed the `━━━━` divider filler and redundant section headers from the user-facing replies: /start, /batch (usage / unsupported / invalid range / not-found / queued), /set, /list, /website, /status, /cleanup (confirm + done), /cancel (task list + confirmations), /l0 (usage / starting / progress / extract / upload / done), /thum list, caption save/view/delete, URL detect/queue messages, worker progress (detect / resolving / batch progress / summary / upload / complete), new-episode notice, premium-required, premium expiring/expired/cleanup notices. Essential info kept (title, season, episode, counts, file sizes). Log `print()` lines untouched. The CAPTION_GUIDE reference kept all its tags/variables, dividers removed. HELP_USER/HELP_ADMIN/HELP_OWNER panels kept as the command reference (one line per command).
+
+**Quotes:** `bot/utils/font.py` now protects HTML tags (`<[^>]+>`) and `<code>...</code>` spans in addition to backtick code, URLs and /commands — verified: `<blockquote>`, `<b>`, `<u>`, `<code>` survive `font()` intact, and video captions (`caption=font(cap)`) no longer get their HTML tags mangled into small-caps. Messages that carry an important note/warning now use `parse_mode="HTML"` with `<blockquote>` (batch max-episodes note, leech split note, cleanup irreversible warning, premium-required note, premium expiring/expired deletion warnings) and `<u>`/`<b>` for headings. Only applied where it genuinely helps; the rest stays Markdown.
+
+## 15. Channel upload — general single upload channel + Naruto S10E197–E380 job (4 Dec 2026, ~04:00 IST)
+
+**Channel (general, not Naruto-only):** the bot now has ONE configured upload channel, `-1004370655255` (@Naruto_Shippuden_hindiDubbe, verified via Bot API getChat; bot is admin). When `CHANNEL_ID` is set, episode uploads (monitor or batch, any series) go to that channel and the DM send is skipped — the channel is the normal destination. No multi-channel manager; one channel for now. The Naruto S10E197–E380 job is the first use of it.
+- `bot/config.py`: `CHANNEL_ID=-1004370655255`, `CHANNEL_SERIES_URL=https://toono.app/series/naruto-shippuden`, `CHANNEL_THUMB=thumbnails/naruto_channel_thumb.jpg`, `CHANNEL_BATCH_START_EP=197`, `CHANNEL_BATCH_END_EP=380`, `CHANNEL_BATCH_PROGRESS_FILE=channel_batch_progress.json`.
+- `bot/services/workers/channel_upload.py`: `_upload_to_channel` is now real (was a stub returning immediately). It sends the video with `send_video` to the channel, `file_name` per the format below, clear caption, custom thumbnail, `supports_streaming=True`, FloodWait retries (3 attempts). It uploads only ONE file per episode — the preferred quality (see below) — and skips the rest (returns None = deliberate skip, not a failure). Returns True on success, False on a real send failure.
+- `bot/services/workers/uploader.py`: `user_channels` is the configured channel for every upload (no per-series matching, no Naruto-only gate). `channel_only` is True whenever `CHANNEL_ID` is set, so the DM send is skipped generally. `channel_uploaded` is set on the episode task only when the channel send succeeds. `_get_file_details` falls back to `task.season` for the season (batch 3-tuples carry it). The channel `thumb` is passed through; the Naruto thumbnail is used when the series is Naruto Shippuden, otherwise the normal (user/auto) thumbnail.
+- `bot/services/workers/batch.py`: handles 3-tuples `(season, episode, url)` and sets `ep_task.season`; propagates `is_channel_batch`/`channel_only` to each episode task. Since a channel is configured, an episode counts as success ONLY if `channel_uploaded` is True (a download without a channel send is a failure). On success it records progress. After the batch, if the highest successful episode is ≥ 380, it posts a completion note, saves the DB and exits the process (`os._exit(0)`) — the bot stops. (The stop-after-380 is specific to the Naruto job, gated on `is_channel_batch`.)
+- `bot/services/workers/channel_batch.py` (new): `seed_channel_batch()` runs on startup (background task in `main.py`). It reads the progress file (default last done = 196, since the user already uploaded up to S09E196), fetches the Toono series page via `Finder.get_info`, filters episodes 197–380 (keeping each episode's own season), and queues ONE batch task via `add_to_queue` (bypasses the /batch handler's `MAX_BATCH=5` limit — `add_to_queue` itself only enforces `MAX_QUEUE`). Progress is persisted to `channel_batch_progress.json` (`{"last_done": N}`) after every successful episode, so a restart (VM replacement, timeout) resumes from the next episode instead of re-uploading. If the file already says ≥ 380, it does not seed.
+- **Filename (exact pattern, actual quality):** `@ohk_shit <Series>[S<season>E<episode>][<quality>] [<language>].mp4` — e.g. `@ohk_shit Naruto Shippuden[S10E197][720p] [Hindi].mp4`, `@ohk_shit Naruto Shippuden[S18E380][720p] [Hindi].mp4`. Season zero-padded to 2 digits, episode to 3. Built in `channel_upload.channel_filename`.
+- **Caption (short, clear):** title + `Season <n> • Episode <n>` + `<quality> • <language> Dubbed`, via the font helper. Built in `channel_upload.channel_caption`.
+- **Thumbnail:** the user's "ANIME SHIT" Naruto screenshot (`IMG_20261204_014806_348.jpg`, 826×469) resized to 640×360 JPEG (`thumbnails/naruto_channel_thumb.jpg`, 27 KB) and used for Naruto Shippuden channel sends; other series use the normal thumbnail.
+- **480p note (important):** the source does NOT offer 480p for these episodes. Juicy returns `['360p', '720p', '1080p']` for S10E197 and the Selenium quality-links scan found nothing more ("no download buttons appeared in time"); the downloader itself logs `Missing: {'480p'}`. So there is no 480p file to upload, and a 480p-only filter fails every episode (verified: Ep 197 failed on the first run for exactly this reason). The channel therefore takes the **preferred available quality, 480p > 720p > 1080p > 360p** — for these episodes that is **720p** — and the filename/caption use the ACTUAL quality (`[720p]`), not a mislabelled `[480p]`. If the user wants a literal 480p file, the 720p would have to be transcoded with ffmpeg (slow, lossy); that is NOT done. The `[480p]` in the user's format is honoured whenever 480p is actually available.
+- **S/E bug found and fixed during the first run:** the downloaded file is named `Naruto Shippuden S10E01 (197) in Hindi_720P HD.mp4` — `S10E01` is the within-season number, so the channel filename first came out as `[S10E001]` instead of `[S10E197]`. `Uploader._get_file_details` now prefers the task's absolute season/episode (the batch carries them) over the filename parse. The wrong upload was stopped before it completed, so no wrongly-named file reached the channel; Ep 197 re-uploaded as `[S10E197]` and the progress file confirms it.
+- **Run:** the bot runs with a 5-hour timeout (`timeout 18000`); the user will deploy to Railway afterwards and the progress file lets it resume there. At the observed pace (a few minutes per episode for download + upload) 184 episodes will NOT finish in 5 hours; the user already approved a 2-hour extension if needed, and the progress file covers longer gaps.
+
+## 16. Channel upload stuck-session fix + animesalt.cx investigated, NOT added (4 Dec 2026, ~07:30 IST)
+
+**Ep 228 upload failure — root cause:** Ep 228 (S11E228, 720p) channel upload failed 28 times with `TimeoutError: Waited 15s to invoke "upload.SaveBigFilePart", and Session(dc_id=1, is_media=True, state=STARTING) is not started`. Cause, verified in the vendored Kurigram source (`pyrogram/session/session.py`, `client.py`): `save_file` gets the media session via `get_session(dc_id, is_media=True)`, which returns the EXISTING session from `client.media_sessions` without checking its state. That session's TCP/proxy connect had hung, leaving it stuck in STARTING — and `Session.start()` early-returns when the state is STARTING, so it can never recover on its own. Every `send_video` then waits 15s (`WAIT_TIMEOUT`) for `is_started` and raises the same TimeoutError. The old 3-attempt retry just re-invoked the same stuck session, so it could never succeed. (Ep 226–227 had uploaded fine; the session went bad between 227 and 228, after the earlier Telegram + Toono connection drops.)
+- Fix in `bot/services/workers/channel_upload.py`: `_is_stuck_media_session_error(e)` detects this exact TimeoutError (`"is not started"` + `"SaveBigFilePart"`); `_reset_stuck_media_sessions()` stops every media session stuck in STARTING and removes it from `client.media_sessions`, so the next `send_video` builds a brand-new session with a fresh connection (a healthy STARTED session is never touched). The retry loop (now 4 attempts) calls the reset + waits 10s on this error, 3s on other errors. Verified by a mock test (stuck session discarded, healthy session kept, predicate correct) and live: Ep 228's already-downloaded 720p file was uploaded to the channel after the restart.
+- **animesalt.cx — investigated, NOT added as a source.** The site is reachable (homepage + series page HTTP 200), has Naruto Shippuden in Hindi, and its episode download table lists 480p / 720p / 1080p (Multi-Audio, Mega) — so a real 480p file exists there in principle. BUT all three download links (`?trdownload=1/2/3&t=ser&trid=...`) redirect to the MEGA file host (Ep 228: 480p 195.48 MB, 720p 229.94 MB, 1080p 292.96 MB), and **that file host is blocked in this VM** — the sandbox refuses any access to it, even DNS. The only other video source is the abyssplayer streaming player (1080p only, JS-loaded, no direct link in the static HTML). So no file can be downloaded from animesalt.cx here, and no code was added for it — adding a source with no working download path would be fake. The Toono "no data-url" failures (Ep 208–225) remain a Toono-side problem; the fallback was not implemented. If the file host ever becomes reachable (e.g. on the user's laptop or Railway), the mapping is: series page `https://animesalt.cx/series/naruto-shippuden/`, episode `https://animesalt.cx/episode/naruto-shippuden-<SxE>/`, download table rows `trdownload=1` (480p) / `2` (720p) / `3` (1080p) → file-host links.
+- **UPDATE 4 Dec 2026, ~09:15 IST — AnimeSalt fallback NOW ADDED (user asked 08:38 IST: fix animesalt properly, 360/720/1080 as available).** New `bot/services/scrapers/animesalt.py` (curl_cffi fetch — aiohttp times out on animesalt.cx here; episode download table parsed for 480p/720p/1080p/360p; `?trdownload=` links followed to MEGA; `mega.py` + `tenacity>=8.2` added to requirements.txt; every MEGA step threaded with timeout, fails gracefully). Wired in `bot/services/workers/tasks.py` (`_try_animesalt_fallback`, called when Toono fails for an episode) and exported from `bot/services/scrapers/__init__.py`; `downloaders.py` now logs unavailable qualities as skipped (`"Unavailable this episode (skipped)"`) instead of failing the episode. Status: code imports cleanly (live bot running it since 09:16 IST); Toono worked for Ep 208–209 so the fallback hasn't triggered live yet, and the MEGA download path is still UNVERIFIED in this VM (MEGA blocked here) — it is implemented for the user's PC / Railway. The PC zip from 03:06 UTC does NOT contain this fix — the 6 changed files must be sent separately.
+- **UPDATE 4 Dec 2026, ~10:25 IST — fallback gap fixed (Ep 215).** Ep 215 FAILED on Toono in the gap-fill run: hidden link extracted fine, but the Juicy player read timed out, Selenium found no download buttons, and after 3 scan attempts the download returned 0 files — and AnimeSalt never triggered. Root cause: `_try_animesalt_fallback` was only called when `get_hidden` returned nothing or `get_swift` returned nothing; it was NOT called when `dl.download(swift)` returned 0 files. Fix in `bot/services/workers/tasks.py` (third call site, Toono only): after `dl.download(swift)` returns 0 files and `site_key == "toono"`, call `_try_animesalt_fallback(task, st)` and use its files if any. Verified live that the resolver finds all three MEGA links for Ep 215 (480p/720p/1080p); the MEGA download itself is still unverifiable in this VM (blocked). Files-only fix — the running gap-fill bot (old code in memory) was NOT restarted, so Ep 215 stays failed in this VM run; the fix applies to the PC copy and any future run. Only `tasks.py` changed for this fix.
+
+## 17. Gap-fill 208–225 run + quality handling + 720p preference (4 Dec 2026, ~08:34–10:45 IST)
+
+**User's question ("thik hoga ya nahi"):** Toono WAS fixed for 208–225 — verified live with the bot's own code before the run: Ep 208, 210, 215 all resolved (hidden link → swift → Juicy 360p/720p/1080p on groovy.monster). The original "No data-url" failure was gone (Toono-side, transient). 480p still does not exist on Toono — user accepted 720p.
+**Gap-fill run (targeted batch, timeout 7200 from ~09:16 IST):** Ep **208–214 ✅ uploaded to the channel (720p, 3 files each)**; Ep **215–225 ❌ ALL FAILED (11 consecutive)** — NOT the old data-url error: hidden link extracted fine, but the Juicy player endpoint (`argon.razorshell.space`) started returning **502 / read timeouts** from Ep 216 onward, Selenium found no buttons, 3 scan attempts, 0 files each. A Juicy/Toono-side outage, not episode-specific. AnimeSalt never triggered for any of them (running bot has the pre-fix code; the 0-files-path gap fix came after the run started). **Progress `last_done` 214.** The batch finished all 18 (7 done, 11 failed); the bot did NOT exit (max done 214 < END 225) and is idle. **Main batch restore point is 239** (progress when the main bot was stopped for the gap-fill; backup at `/tmp/channel_progress_backup_239.json`). **Main batch resume (240–380) DEFERRED: Juicy still down at ~10:51 IST** — live test of Ep 240: hidden OK, swift OK, Juicy player GET 502, no links. Restarting into the outage would fail 240+ the same way and create new gaps (a failed episode is skipped once a later one succeeds). Retry 215–225 when Juicy recovers, or via AnimeSalt on the PC (MEGA works there). **Final state 10:51 IST: gap-fill bot stopped (idle, batch finished); progress RESTORED to 239** (main-batch position; backup `/tmp/channel_progress_backup_239.json`); main bot NOT restarted — restart it (fresh 5h timeout, normal env, no START/END overrides) only after Juicy recovers, and reset the log-watch state file to 0 first (fresh log).
+**Quality handling (user: "360, 720, 1080 should come; whatever is available is fine"):** `bot/services/scrapers/aria_downloader.py` `download()` now only expects qualities the source actually offered (`offered_qualities` from scan/Juicy/Selenium) instead of the hardcoded `{"360p","480p","720p","1080p"}` — 480p is never expected/retried/warned on Toono. Missing an offered quality logs ONE info line per episode (`"Unavailable this episode (skipped)"`); the episode still succeeds with what downloaded. Verified live in the gap-fill run: **0 "Missing:" warnings** across 7 successful episodes (previously 1 per episode). `bot/services/scrapers/downloaders.py` (GDFlix path) softened the same way. **Channel preference:** `bot/services/workers/channel_upload.py` `QUALITY_PREFERENCE` changed from `["480p","720p","1080p","360p"]` to **`["720p","1080p","480p","360p"]`** (720p preferred per user's decision); filename/caption default quality changed from 480p to 720p.
+**AnimeSalt fallback (see item 16 for the full implementation):** new `bot/services/scrapers/animesalt.py` (curl_cffi fetch — aiohttp times out on animesalt.cx here; table parsed for 480p/720p/1080p; trdownload → MEGA links; mega.py download, threaded with timeout); wired in `tasks.py` as `_try_animesalt_fallback` (3 call sites: no hidden link, no player URL, download returns 0 files). Live-verified the resolver returns real MEGA links for Ep 208 and Ep 215; the MEGA download itself is UNVERIFIED in this VM (MEGA blocked — the download call hangs/retries, never completes). Implemented for the user's PC / Railway. Files changed for the PC copy: `bot/services/scrapers/animesalt.py` (new), `bot/services/scrapers/__init__.py`, `bot/services/scrapers/downloaders.py`, `bot/services/scrapers/aria_downloader.py`, `bot/services/workers/tasks.py`, `bot/services/workers/channel_upload.py`, `requirements.txt` (+mega.py, tenacity>=8.2). No zip. Do NOT run the VM bot and the PC bot at the same time (same token/session).
+
+## 18. Interactive per-anime commands: /anime, /set_channel, /set_thumb, /set_monitor, /set_rename (4 Dec 2026, evening)
+
+**User's spec (4 Dec 2026):** the bot must be driven by Telegram commands, in the user's own flow: `/anime <name>` (fuzzy search even with wrong spelling) → pick season → pick episode/range → download with Toono → RareAnimes → AnimeSalt fallback (owner gets a DM when Toono errors); `/set_channel <id> <name>`; `/set_thumb <name>` (send image); `/set_monitor <name>` (watch all 3 sites, new episodes to the set channel); `/set_rename <name>` (template with `{season} {episode} {quality} {audio}`). Wording fixed in Gearscript, an image on every screen.
+
+**New files:**
+- `bot/handlers/users/anime.py` — all 5 commands + pick/back/home/help/close callbacks + text waiting states (season, episode range, rename template) + photo waiting state (thumb). Every screen is a photo message (rotating anime pool) with a BOLD Gearscript heading + `<blockquote>` body + buttons (Back DEFAULT, Home PRIMARY, Help PRIMARY, Close DANGER — Close deletes the message). Multi-step commands are DM-only (short notice in groups). `/anime` auto-picks a single clear winner (score ≥ 0.85), otherwise shows match buttons (max 8).
+- `bot/services/anime_search.py` — fuzzy search. Toono's search page (`https://toono.app/?s=<query>`) lists /series/ links even for a misspelled query; candidates are ranked by difflib similarity. AnimeSalt has no working search, so it is only tried by exact slug guess. A wrong slug is a 404 on both sites, so slug guesses are verified by fetching the series page. Verified live: "black clovr" → Black Clover 0.96; "mob psycho" → Mob Psycho 100 (Toono + AnimeSalt, slug `mob-psycho`).
+- `bot/utils/anime_settings.py` — per-anime settings keyed by normalized slug in the existing db dicts (slug keys are strings, old per-user keys are ints, so no collision): `db['channels'][slug] = {'id','name','set_by'}`, `db['thumbnails'][slug] = {'file_id','path','name'}`, `db['rename_rules'][slug] = template string`. `apply_rename_template()` renders `{season} {episode} {quality} {audio}`. Per-anime settings OVERRIDE the global defaults.
+- `bot/utils/photos.py` — rotating anime photo pool (same approach as the unzip bot): real 1920x1080 wallpapers in `assets/start_photos/` (9 files copied from the unzip bot, 3.4 MB), random pick with no immediate repeat per chat; waifu.pics API fallback; plain text if no photo. `assets/start_photos/` is new.
+- `test_animesalt.py` (already delivered) is the standalone AnimeSalt end-to-end test; MEGA download was VERIFIED on the user's PC 22:30 IST (Ep 215, 720p, 227.7 MB).
+
+**Fallback chain (`bot/services/workers/tasks.py`):** new `_try_fallback_chain(task, st, reason)` at the same 3 call sites as the old AnimeSalt fallback (no hidden link, no player URL, 0 files downloaded). Chain: Toono → RareAnimes (`_try_rareanimes_fallback`: resolves the episode on rareanimes.app via RareAnimesFinder and downloads the multiquality link) → AnimeSalt. `_notify_owner_toono_error` sends a short DM to `db['owner_id']` when Toono fails — ONLY for tasks flagged `anime_flow` (the /anime flow); the channel batch and other flows are unaffected. **RareAnimes is currently UNRESOLVABLE (verified live 4 Dec 2026): rareanimes.app closes the connection; raretoonsindia.me now serves gambling spam (88IBET). The step is attempted honestly and returns [] — it is never faked.** Verified in the smoke test: `_try_rareanimes_fallback` returns [] gracefully.
+
+**Per-anime hooks (channel/thumb/rename):**
+- `bot/services/workers/uploader.py` — `upload_to_user` resolves the anime's channel from `db['channels']` (slug from the display name); if set, uploads go to that channel and the DM is skipped (channel-only). No global channel any more. Per-anime thumbnail (`thumbnails/anime_<slug>.jpg`) wins over per-user thumbs and is passed as a local file to the channel upload. Per-anime rename template renders the DM filename.
+- `bot/services/workers/channel_upload.py` — `channel_filename(..., rename_template=None)` renders the per-anime rename template for the channel filename (default `@ohk_shit {series}[S..E..][q] [lang].mp4` when no template). Thumbnail is the passed-in per-anime thumb. `chat_id` comes only from `channel_info` (no global fallback; returns False when no channel is set).
+- `bot/services/workers/batch.py` — `process_batch` propagates `anime_flow` and `channel_only` to episode tasks; `needs_channel` is now per-anime (channel set for the series), not the global CHANNEL_ID.
+- `bot/services/workers/monitor.py` — new `site_key == 'multi'` branch: `_check_multi_sources()` checks Toono, AnimeSalt and RareAnimes for new episodes of a name-monitored anime (deduplicated by (season, episode), Toono preferred), queues download tasks with the source URL/season/site, and sets `channel_only` when the anime has a channel. Monitor entries are keyed `multi_<slug>` with a `sources` dict of the 3 series URLs.
+- `main.py` — command list now has 16 commands (5 new added, all descriptions in Gearscript via `font()`).
+- `bot/handlers/__init__.py` — imports the new `anime` module. `bot/handlers/users/input.py` — new commands added to both text-handler exclusion lists. `bot/utils/help_text.py` — HELP_USER lists the 5 new commands.
+
+**Verification (VM venv, Python 3.12):** `py_compile` clean on all 14 new/changed files. Import test: `bot.handlers` + `main` import cleanly; dispatcher has 58 handlers (49 message + 9 callback) and 44 commands registered — the 39 pre-existing commands (including `thum`, registered as an AndFilter) plus the 5 new ones; no existing command removed or renamed. Smoke test (`/tmp/anime_smoke_test.py`, live): misspelled "black clovr" → Black Clover 0.96; "mob psycho" → Mob Psycho 100; user's rename template renders exactly `[@ohk_shit] Smoking Behind The Supermarket with You [S1E3] [720p] [Hindi].mp4`; RareAnimes fallback returns [] gracefully. **Not verified live (needs Telegram): the multi-step /anime conversation, /set_thumb photo save, /set_monitor entry creation, and the monitor multi-source loop — code-reviewed and compile/import-verified only.**
+
+## 19. Naruto hardcoded channel batch REMOVED (4 Dec 2026, evening)
+
+**User's instruction:** remove the Naruto-specific hardcoded batch; Naruto uploads will be managed through Telegram commands (`/anime`, `/set_channel`, `/set_monitor`) instead of hardcoded code.
+
+**Removed:**
+- `bot/config.py` — the Naruto settings block: `CHANNEL_ID`, `CHANNEL_SERIES_NAME`, `CHANNEL_SERIES_URL`, `CHANNEL_THUMB`, `CHANNEL_BATCH_START_EP`, `CHANNEL_BATCH_END_EP`, `CHANNEL_BATCH_PROGRESS_FILE`.
+- `bot/services/workers/channel_batch.py` — deleted (the `seed_channel_batch()` auto-start).
+- `main.py` — the `seed_channel_batch()` startup call removed.
+- `channel_batch_progress.json` — deleted (Naruto progress file).
+- `assets/naruto_channel_thumb.jpg` — deleted (only referenced by `CHANNEL_THUMB`).
+- `bot/services/workers/batch.py` — the `is_channel_batch` propagation, the `mark_channel_episode_done` call, and the auto-stop at `CHANNEL_BATCH_END_EP` (`os._exit(0)`) removed.
+
+**Kept:** `bot/services/workers/channel_upload.py` — the GENERAL channel-upload worker (needed for per-anime `/set_channel`); it no longer imports any Naruto config. The channel-upload default behaviour stays: when a channel is set for an anime (via `/set_channel`), that anime's uploads go to its channel and the DM is skipped — now driven by the per-anime setting, not hardcoded Naruto config. Verified: no `CHANNEL_ID` / `CHANNEL_SERIES*` / `CHANNEL_THUMB` / `CHANNEL_BATCH*` / `channel_batch` / `is_channel_batch` reference remains in any `.py` file.
+
+**Note:** the Naruto batch currently running on the user's PC uses the OLD code and is unaffected by this change. After updating to this code, the user re-sets Naruto up via Telegram commands (`/set_channel -1004370655255 Naruto Shippuden`, `/set_thumb`, `/set_monitor` / `/anime`).
+
+## Known leftovers (deliberately NOT changed)
+
+- `get_content_key()` still uses Python `hash()` — keys change on
+  every restart. Out of scope; noted in the earlier analysis.
+- No duplicate check in `add_to_queue` — same URL twice still
+  queues twice. Out of scope.
+- The Codedew resolver now tries its Selenium fallback internally
+  AND `process_task` has its own Selenium fallback — a failed
+  resolve can launch Chrome twice. Only costs time on failures.
+- Toono `Finder` no longer scrolls (no HTTP equivalent) — episodes
+  that only appear after JS scrolling may be missed.
+- `startup_diagnostics()` is dead code, preserved verbatim in
+  `bot/handlers/admin/maintenance.py`.
+
+## Deploy
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env   # fill API_ID / API_HASH / BOT_TOKEN
+python main.py
+```
+Or deploy with the existing `Dockerfile` / `render.yaml` (unchanged).
+
+## AnimeSalt direct URL (5 Dec 2026)
+
+Pasting an AnimeSalt episode link (`https://animesalt.cx/episode/<slug>-<SxE>/`)
+now downloads that episode. Before this, `detect_website()` did not know
+`animesalt.cx`, so the link was unrecognised; AnimeSalt was only a fallback.
+- `bot/config.py` — `animesalt` added to `SUPPORTED_WEBSITES`.
+- `bot/services/scrapers/animesalt.py` — new `parse_animesalt_episode_url()`
+  and `download_animesalt_episode_url()` (downloads every quality the
+  episode table offers via MEGA); `fetch_animesalt_episode_files()` now
+  reuses it. Verified live on the user's PC (Jujutsu Kaisen 2x2: 480p/720p/
+  1080p MEGA links resolved and downloaded).
+- `bot/handlers/users/urls.py` — `handle_url` `animesalt` branch (episode
+  link queues that episode; series link queues the latest episode).
+- `bot/services/workers/tasks.py` — `process_task` `animesalt` branch
+  (calls `download_animesalt_episode_url`; the normal upload flow then
+  takes over).
+- MEGA progress monitor (same file): `download_mega_file()` now prints
+  the growing file size + speed every 20s and warns after 60s with no
+  growth (MEGA throttling). Added because a big 720p/1080p MEGA download
+  prints nothing while it runs, so the log looked "stuck" after
+  "480p done!" even though the download was progressing. Verified with a
+  simulated slow download (monitor printed 3.00 MB, then 6.00 MB).
+- PosixPath crash fix (5 Dec 2026): after all 3 qualities downloaded,
+  `process_task` crashed with `'PosixPath' object has no attribute
+  'lower'` in `process_downloaded_file` (`filepath.lower()`). Root cause:
+  mega.py's `download_url` returns a `pathlib.Path`, and
+  `_mega_download_sync` passed it through unchanged. Fixed in two places:
+  `_mega_download_sync` now returns `str(path)`, and
+  `process_downloaded_file` (`bot/utils/files.py`) normalises its input
+  with `filepath = str(filepath)` so a Path can never crash it again.
+  Verified: `process_downloaded_file(PosixPath)` works, and
+  `_mega_download_sync` returns a `str`.

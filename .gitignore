@@ -1,0 +1,28 @@
+# Secrets - kabhi GitHub pe mat dalna
+.env
+*.session
+*.session-journal
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Bot runtime data - VPS pe dobara ban jayega
+downloads/
+database/
+workers/
+backups/
+thumbnails/
+*.mp4
+*.mkv
+*.webm
+*.zip
+*.log
+*.pkl
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,489 @@
+
+import asyncio
+import traceback
+from bs4 import BeautifulSoup
+
+from bot.database import Task, add_to_queue, get_content_key
+from bot.services.scrapers import (
+    AnimeDubHindiFinder, AnimeSaltFinder, Finder, RareAnimesFinder,
+    parse_animesalt_episode_url,
+)
+from bot.utils.status import Status
+from bot.utils import (
+    check_force_sub, clean_page_title, cooldown_check, detect_website,
+    is_banned, premium_check, safe_request, update_cooldown,
+)
+from bot.utils.font import font
+
+
+async def handle_url(c, m):
+    uid = m.from_user.id
+    cid = m.chat.id
+    url = m.text.strip()
+
+    if is_banned(uid):
+        return await m.reply(font("🚫 Banned"))
+
+
+    is_joined, fsub_markup = await check_force_sub(c, uid)
+    if not is_joined:
+        return await m.reply(font("🔒 **Join channel first!**\n\nUse /start"), reply_markup=fsub_markup)
+
+    if not await premium_check(m):
+        return
+
+    if not await cooldown_check(m):
+        return
+
+    update_cooldown(uid)
+
+    st = Status(c, cid)
+    msg = await st.create(font("🔍 **Detecting URL type...**"))
+
+    try:
+
+
+
+        site_key, site_data = detect_website(url)
+
+        if site_key:
+            site_name = site_data['name']
+            site_type = site_data['type']
+            await msg.edit(font(f"{site_name} **Detected!**\n\n⏳ Processing..."))
+        else:
+            site_name = "🔍 Unknown"
+            site_type = "unknown"
+
+        content_key = get_content_key(url)
+
+
+
+
+        if "swift.multiquality" in url or "multiquality.click" in url or "liptron" in url.lower():
+            await msg.edit(font("⚡ **Swift URL Detected!**\n\n📥 Queuing..."))
+
+            task = Task(uid, cid, "swift", content_key, url)
+            task.series_name = "Swift Download"
+            task.site_key = 'swift'
+
+            success, message = add_to_queue('single', task, st)
+            await msg.edit(font(f"""
+⚡ **Swift Player**
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if "codedew.com/zipper" in url.lower():
+            await msg.edit(font("?? **Codedew Detected!**\n\n📥 Queuing..."))
+
+            task = Task(uid, cid, "codedew", content_key, url)
+            task.series_name = "Codedew Download"
+            task.site_key = 'codedew'
+
+            success, message = add_to_queue('single', task, st)
+            await msg.edit(font(f"""
+🔗 **Codedew**
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key == 'gdflix' or ("gdflix" in url.lower() and "/file/" in url):
+            await msg.edit(font(f"""
+📦 **GDFlix Detected!**
+
+🔗 Direct file link — queuing download...
+"""))
+
+            task = Task(uid, cid, "gdflix", content_key, url)
+            task.series_name = "GDFlix Download"
+            task.is_movie = True
+            task.site_key = 'gdflix'
+
+            success, message = add_to_queue('single', task, st)
+            await msg.edit(font(f"""
+📦 **GDFlix**
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key == 'animedubhindi':
+            await msg.edit(font(f"""
+🎬 **AnimeDubHindi Detected!**
+
+🔍 Scanning for episodes...
+"""))
+
+            finder = AnimeDubHindiFinder(st)
+            result = await finder.get_info(url)
+
+
+            title = result[0] if len(result) > 0 else None
+            season = result[1] if len(result) > 1 else 1
+            latest_ep = result[2] if len(result) > 2 else None
+            redirect_url = result[3] if len(result) > 3 else None
+            episodes = result[4] if len(result) > 4 else {}
+
+            if not title:
+                return await msg.edit(font("❌ **Could not fetch series info**"))
+
+            if not episodes:
+                return await msg.edit(font("❌ **No episodes found!**"))
+
+
+            task = Task(uid, cid, "episode", content_key, url)
+            task.series_name = title
+            task.episode = latest_ep
+            task.site_key = 'animedubhindi'
+
+            if latest_ep and latest_ep in episodes:
+                task.episode_data = episodes[latest_ep]
+
+            qualities = []
+            if latest_ep and latest_ep in episodes:
+                qualities = list(episodes[latest_ep].get('qualities', {}).keys())
+            qual_str = ', '.join(qualities) if qualities else 'Auto-detect'
+
+            success, message = add_to_queue('single', task, st)
+
+            await msg.edit(font(f"""
+👽 **AnimeDubHindi**
+
+🎬 **{title}**
+🏝️ Season {season} • Latest Ep {latest_ep}
+📊 Qualities: {qual_str} • Total Eps: {len(episodes)}
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key == 'rareanimes':
+            await msg.edit(font(f"""
+🎭 **RareAnimes Detected!**
+
+🔍 Scanning for episodes...
+"""))
+
+            finder = RareAnimesFinder(st)
+            result = await finder.get_info(url)
+
+
+            title = result[0] if len(result) > 0 else None
+            season = result[1] if len(result) > 1 else 1
+            latest_ep = result[2] if len(result) > 2 else None
+            eps = result[3] if len(result) > 3 else []
+
+            if not title:
+                return await msg.edit(font("❌ **Could not fetch series info**"))
+
+            if not eps:
+                return await msg.edit(font("❌ **No episodes found!**"))
+
+
+            ep_url = None
+            for item in eps:
+                if isinstance(item, tuple) and len(item) >= 3:
+                    s, e, u = item[0], item[1], item[2]
+                    if e == latest_ep:
+                        ep_url = u
+                        break
+
+
+            if not ep_url and eps:
+                last = eps[-1]
+                if isinstance(last, tuple) and len(last) >= 3:
+                    ep_url = last[2]
+                    latest_ep = last[1]
+
+            if not ep_url:
+                return await msg.edit(font("❌ **Could not find episode URL**"))
+
+
+            task = Task(uid, cid, "episode", content_key, ep_url)
+            task.series_name = title
+            task.episode = latest_ep
+            task.season = season
+            task.site_key = 'rareanimes'
+
+            success, message = add_to_queue('single', task, st)
+
+            await msg.edit(font(f"""
+🎭 **RareAnimes**
+
+🎬 **{title}**
+🏝️ Season {season} • Episode {latest_ep}
+📊 Total Episodes: {len(eps)}
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key == 'animesalt':
+            # Direct AnimeSalt link: episode page downloads that episode,
+            # series page queues the latest episode. MEGA links are used,
+            # so this works on PC / Railway (MEGA is blocked in the dev VM).
+            if "/episode/" in url:
+                slug, season, episode = parse_animesalt_episode_url(url)
+                if not slug:
+                    return await msg.edit(font("❌ **Could not parse AnimeSalt episode link**"))
+                series_name = slug.replace("-", " ").title()
+                task = Task(uid, cid, "episode", content_key, url)
+                task.series_name = series_name
+                task.season = season
+                task.episode = episode
+                task.site_key = 'animesalt'
+                success, message = add_to_queue('single', task, st)
+                await msg.edit(font(f"""
+🧂 **AnimeSalt**
+
+🎬 **{series_name}**
+🏝️ Season {season} • Episode {episode}
+
+📥 **{message}**
+"""))
+                return
+            if "/series/" in url:
+                await msg.edit(font("""
+🧂 **AnimeSalt Series Detected!**
+
+🔍 Fetching series info...
+"""))
+                finder = AnimeSaltFinder(st)
+                title, last_season, latest_ep, eps = await finder.get_info(url)
+                if not title or not eps:
+                    return await msg.edit(font("❌ **Could not fetch series info**"))
+                ep_url = None
+                for s, e, u in eps:
+                    if s == last_season and e == latest_ep:
+                        ep_url = u
+                        break
+                if not ep_url and eps:
+                    ep_url = eps[-1][2]
+                    last_season = eps[-1][0]
+                    latest_ep = eps[-1][1]
+                if not ep_url:
+                    return await msg.edit(font("❌ **Could not find episode URL**"))
+                task = Task(uid, cid, "episode", get_content_key(ep_url, title, latest_ep), ep_url)
+                task.series_name = title
+                task.season = last_season
+                task.episode = latest_ep
+                task.site_key = 'animesalt'
+                success, message = add_to_queue('single', task, st)
+                await msg.edit(font(f"""
+🧂 **AnimeSalt**
+
+🎬 **{title}**
+🏝️ Season {last_season} • Episode {latest_ep}
+
+📥 **{message}**
+"""))
+                return
+            return await msg.edit(font("❌ **Send an AnimeSalt episode or series link**"))
+
+
+
+
+        if site_key == 'toono' and "/series/" in url:
+            await msg.edit(font(f"""
+📺 **Toono Series Detected!**
+
+🔍 Fetching series info...
+"""))
+
+            f = Finder(st)
+            title, last_season, latest_ep, eps = await f.get_info(url)
+
+            if not title:
+                return await msg.edit(font("❌ **Could not fetch series info**"))
+
+            if not eps:
+                return await msg.edit(font("❌ **No episodes found!**"))
+
+
+            ep_url = None
+            for s, e, u in eps:
+                if s == last_season and e == latest_ep:
+                    ep_url = u
+                    break
+
+            if not ep_url and eps:
+                ep_url = eps[-1][2]
+                last_season = eps[-1][0]
+                latest_ep = eps[-1][1]
+
+            if ep_url:
+                task = Task(uid, cid, "episode", get_content_key(ep_url, title, latest_ep), ep_url)
+                task.series_name = title
+                task.episode = latest_ep
+                task.site_key = 'toono'
+
+                success, message = add_to_queue('single', task, st)
+                await msg.edit(font(f"""
+🎌 **Toono**
+
+🎬 **{title}**
+🏝️ Season {last_season} • Episode {latest_ep}
+
+📥 **{message}**
+"""))
+            else:
+                await msg.edit(font("❌ **Could not find episode URL**"))
+            return
+
+
+
+
+        if site_key == 'toono' and "/movies/" in url:
+            await msg.edit(font(f"""
+🎥 **Toono Movie Detected!**
+
+🔍 Fetching movie info...
+"""))
+
+            try:
+                response = await asyncio.to_thread(safe_request, url)
+                soup = BeautifulSoup(response.content, 'html.parser')
+            except Exception as e:
+                return await msg.edit(font(f"❌ **Connection Error**\n\n🔄 Please try again"))
+
+            h1 = soup.find("h1")
+            raw_title = h1.get_text(strip=True) if h1 else "Unknown Movie"
+            title = clean_page_title(raw_title)
+
+            task = Task(uid, cid, "movie", content_key, url)
+            task.series_name = title
+            task.is_movie = True
+            task.site_key = 'toono'
+
+            success, message = add_to_queue('single', task, st)
+            await msg.edit(font(f"""
+🎥 **Toono Movie**
+
+🎬 **{title}**
+🍿 Type: Movie
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key == 'toono':
+            await msg.edit(font(f"""
+🎌 **Toono Detected!**
+
+🔍 Processing URL...
+"""))
+
+
+            f = Finder(st)
+            title, last_season, latest_ep, eps = await f.get_info(url)
+
+            if title and eps:
+                ep_url = eps[-1][2] if eps else url
+                latest_ep = eps[-1][1] if eps else 1
+
+                task = Task(uid, cid, "episode", content_key, ep_url)
+                task.series_name = title
+                task.episode = latest_ep
+                task.site_key = 'toono'
+
+                success, message = add_to_queue('single', task, st)
+                await msg.edit(font(f"""
+🎌 **Toono**
+
+🎬 **{title}**
+📔 Episode: {latest_ep}
+
+📥 **{message}**
+"""))
+            else:
+
+                task = Task(uid, cid, "episode", content_key, url)
+                task.series_name = "Toono Download"
+                task.site_key = 'toono'
+
+                success, message = add_to_queue('single', task, st)
+                await msg.edit(font(f"""
+🎌 **Toono**
+
+📥 **{message}**
+"""))
+            return
+
+
+
+
+        if site_key is None:
+
+            url_lower = url.lower()
+
+            if "toono" in url_lower or "raretoons" in url_lower or "rareanimes" in url_lower:
+
+                await msg.edit(font("🔍 **Detecting as RareAnimes...**"))
+
+                finder = RareAnimesFinder(st)
+                result = await finder.get_info(url)
+
+                title = result[0] if len(result) > 0 else None
+                season = result[1] if len(result) > 1 else 1
+                latest_ep = result[2] if len(result) > 2 else None
+                eps = result[3] if len(result) > 3 else []
+
+                if title and eps:
+                    ep_url = eps[-1][2] if isinstance(eps[-1], tuple) else eps[-1].get('url', url)
+
+                    task = Task(uid, cid, "episode", content_key, ep_url)
+                    task.series_name = title
+                    task.episode = latest_ep
+                    task.site_key = 'rareanimes'
+
+                    success, message = add_to_queue('single', task, st)
+                    await msg.edit(font(f"""
+🎭 **RareAnimes**
+
+🎬 **{title}**
+📔 Episode: {latest_ep}
+
+📥 **{message}**
+"""))
+                    return
+
+
+
+
+        await msg.edit(font(f"""
+❌ **Unknown URL Format**
+
+🔗 `{url[:50]}...`
+
+**Supported Sites:**
+🎌 Toono — toono.app/series/..., /episode/..., /movies/...
+🎭 RareAnimes — rareanimes.app/..., raretoonsindia.me/...
+🎬 AnimeDubHindi — animedubhindi.me/...
+📦 GDFlix — gdflix.dev/file/...
+⚡ Swift — swift.multiquality.click/...
+"""))
+
+    except Exception as e:
+        print(f"URL Error: {e}")
+        traceback.print_exc()
+        await msg.edit(font(f"❌ **Error:** {str(e)[:100]}\n\n🔄 Please try again"))

@@ -1,0 +1,161 @@
+"""Per-anime settings, keyed by normalized anime slug.
+
+Reuses the existing db dicts (all keyed by slug — a string — while the
+old per-user entries use int user ids, so the two never collide):
+- db['channels'][slug]   = {'id': int, 'name': str, 'set_by': int}
+- db['thumbnails'][slug] = {'file_id': str, 'path': str, 'name': str}
+- db['rename_rules'][slug] = template string with {season} {episode}
+  {quality} {audio} placeholders.
+
+All access goes through these helpers so the key scheme lives in one
+place. Per-anime settings OVERRIDE the global defaults; they never
+replace them.
+"""
+
+import os
+import re
+
+from bot.config import THUMB_DIR
+from bot.database import db, save_db
+
+__all__ = [
+    "normalize_slug",
+    "anime_channel",
+    "set_anime_channel",
+    "anime_thumb_path",
+    "set_anime_thumb",
+    "anime_rename",
+    "set_anime_rename",
+    "apply_rename_template",
+    "resolve_anime_settings",
+]
+
+
+def normalize_slug(name):
+    """'Black Clover' -> 'black-clover'; 'Mob Psycho 100' -> 'mob-psycho-100'."""
+    if not name:
+        return ""
+    slug = re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower())
+    return slug.strip("-")
+
+
+def _channels():
+    if "channels" not in db or not isinstance(db["channels"], dict):
+        db["channels"] = {}
+    return db["channels"]
+
+
+def _thumbs():
+    if "thumbnails" not in db or not isinstance(db["thumbnails"], dict):
+        db["thumbnails"] = {}
+    return db["thumbnails"]
+
+
+def _renames():
+    if "rename_rules" not in db or not isinstance(db["rename_rules"], dict):
+        db["rename_rules"] = {}
+    return db["rename_rules"]
+
+
+def anime_channel(slug):
+    """{'id': int, 'name': str} for this anime, or None."""
+    slug = normalize_slug(slug)
+    entry = _channels().get(slug)
+    if isinstance(entry, dict) and entry.get("id"):
+        return entry
+    return None
+
+
+def set_anime_channel(slug, channel_id, name, set_by=None):
+    slug = normalize_slug(slug)
+    _channels()[slug] = {
+        "id": int(channel_id),
+        "name": (name or slug).strip(),
+        "set_by": set_by,
+    }
+    save_db()
+    return _channels()[slug]
+
+
+def anime_thumb_path(slug):
+    """Local thumbnail file for this anime, or None."""
+    slug = normalize_slug(slug)
+    path = os.path.join(THUMB_DIR, f"anime_{slug}.jpg")
+    if os.path.isfile(path) and os.path.getsize(path) > 0:
+        return path
+    entry = _thumbs().get(slug)
+    if isinstance(entry, dict):
+        p = entry.get("path")
+        if p and os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
+def set_anime_thumb(slug, file_id, path, name):
+    slug = normalize_slug(slug)
+    _thumbs()[slug] = {
+        "file_id": file_id,
+        "path": path,
+        "name": (name or slug).strip(),
+    }
+    save_db()
+    return _thumbs()[slug]
+
+
+def anime_rename(slug):
+    """Rename template string for this anime, or None."""
+    slug = normalize_slug(slug)
+    template = _renames().get(slug)
+    return template if isinstance(template, str) and template.strip() else None
+
+
+def set_anime_rename(slug, template):
+    slug = normalize_slug(slug)
+    _renames()[slug] = template.strip()
+    save_db()
+    return _renames()[slug]
+
+
+def apply_rename_template(template, series, season, episode, quality, audio):
+    """Render a rename template, e.g. '[S{season}E{episode}] [{quality}]'.
+
+    {season} / {episode} are plain numbers, {quality} like '720p',
+    {audio} is the language (Hindi by default). Missing placeholders
+    are left alone; a missing .mp4 extension is added.
+    """
+    if not template:
+        return None
+    try:
+        s = str(int(season)) if str(season).strip().lstrip("-").isdigit() else str(season or "")
+    except (TypeError, ValueError):
+        s = str(season or "")
+    try:
+        e = str(int(episode)) if str(episode).strip().lstrip("-").isdigit() else str(episode or "")
+    except (TypeError, ValueError):
+        e = str(episode or "")
+    q = (str(quality or "720p").strip() or "720p")
+    q = re.sub(r"(\d{3,4}).*", r"\1p", q) if re.search(r"\d{3,4}", q) else q
+    lang = (str(audio or "Hindi").strip() or "Hindi").split(",")[0].strip().capitalize()
+    out = template
+    out = out.replace("{season}", s).replace("{episode}", e)
+    out = out.replace("{quality}", q).replace("{audio}", lang)
+    out = out.replace("{series}", (series or "").strip())
+    out = out.strip()
+    if not out.lower().endswith(".mp4"):
+        for ext in (".mkv", ".avi", ".webm", ".mov", ".wmv", ".flv"):
+            if out.lower().endswith(ext):
+                out = out[: -len(ext)]
+                break
+        out = out + ".mp4"
+    return out
+
+
+def resolve_anime_settings(series_name):
+    """(slug, channel_dict_or_None, thumb_path_or_None, rename_or_None)."""
+    slug = normalize_slug(series_name)
+    return (
+        slug,
+        anime_channel(slug),
+        anime_thumb_path(slug),
+        anime_rename(slug),
+    )

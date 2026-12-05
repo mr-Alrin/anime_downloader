@@ -1,0 +1,31 @@
+services:
+  - type: worker
+    name: anime-auto-downloader
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: GROUP_ID
+        sync: false
+      - key: MAX_BATCH
+        value: "5"
+      - key: MAX_QUEUE
+        value: "20"
+      - key: MAX_DOWNLOAD_WORKERS
+        value: "3"
+      - key: MAX_UPLOAD_PARALLEL
+        value: "3"
+      - key: MAX_BATCH_WORKERS
+        value: "2"
+      - key: CHROME_BINARY
+        value: "/usr/bin/chromium"
+      - key: CHROMEDRIVER_PATH
+        value: "/usr/bin/chromedriver"
