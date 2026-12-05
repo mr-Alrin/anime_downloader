@@ -146,15 +146,6 @@ def _renames():
     return db["rename_rules"]
 
 
-def anime_channel(slug):
-    """{'id': int, 'name': str} for this anime, or None."""
-    slug = normalize_slug(slug)
-    entry = _channels().get(slug)
-    if isinstance(entry, dict) and entry.get("id"):
-        return entry
-    return None
-
-
 def set_anime_channel(slug, channel_id, name, set_by=None):
     slug = normalize_slug(slug)
     _channels()[slug] = {

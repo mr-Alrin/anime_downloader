@@ -113,6 +113,8 @@ async def process_batch(task, episodes, st):
                 ep_task.site_key = getattr(task, 'site_key', None)
                 ep_task.anime_flow = getattr(task, 'anime_flow', False)
                 ep_task.channel_only = getattr(task, 'channel_only', False)
+                ep_task.anime_channel_id = getattr(task, 'anime_channel_id', None)
+                ep_task.channel_name = getattr(task, 'channel_name', None)
 
                 if isinstance(ep_url_or_data, dict) and 'qualities' in ep_url_or_data:
                     ep_task.episode_data = ep_url_or_data

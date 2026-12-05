@@ -265,10 +265,24 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
         # -> "naruto-shippuden". Falls back to the title in tasks.py.
         _m = re.search(r"/([a-z0-9]+(?:-[a-z0-9]+)*?)-season-\d+", url.lower())
         task.series_slug = _m.group(1) if _m else None
+        # Batch -> set channel, guaranteed (5 Dec 2026): if a channel is
+        # set for this anime, the batch goes there, not to DM. The
+        # channel id is carried on the task (and copied to each episode
+        # task in process_batch), so upload does not depend on fuzzy
+        # name matching at upload time.
+        from bot.utils.anime_settings import resolve_anime_channel
+        _ch = resolve_anime_channel(title, _m.group(1) if _m else None) if title else None
+        if _ch:
+            task.channel_only = True
+            task.anime_channel_id = _ch["id"]
+            task.channel_name = _ch.get("name") or title
+        else:
+            task.channel_only = False
 
 
         success, message = add_to_queue('batch', task, st, download_eps)
 
+        dest_line = f"🗄️ Channel: {getattr(task, 'channel_name', title)} (`{task.anime_channel_id}`)" if getattr(task, 'channel_only', False) else "🗄️ Channel: Not set — will go to DM"
         await msg.edit(font(f"""
 ✅ **Batch Queued!**
 
@@ -276,6 +290,7 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
 🎬 **{title}**
 🏝️ Season {season_num} • Episodes {start_ep}-{end_ep}
 🎥 Found: {len(download_eps)} episodes{missing_msg}
+{dest_line}
 
 📥 **{message}**
 """))

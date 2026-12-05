@@ -213,7 +213,7 @@ class ChannelUploadMixin:
 
         for attempt in range(4):
             try:
-                await self.c.send_video(
+                sent = await self.c.send_video(
                     chat_id=chat_id,
                     video=video_path,
                     caption=cap,
@@ -225,6 +225,21 @@ class ChannelUploadMixin:
                     supports_streaming=True,
                 )
                 print(f"   ✅ Channel upload success: {fname}")
+                # File-store (5 Dec 2026): save this channel message's
+                # file_id so the next request for the same episode is
+                # served from the store instead of re-downloading.
+                try:
+                    from bot.utils.file_store import save_file_entry
+                    _vid = getattr(sent, "video", None)
+                    _fid = getattr(_vid, "file_id", None) if _vid else None
+                    if _fid:
+                        save_file_entry(
+                            series, season, episode, quality, _fid,
+                            chat_id, message_id=getattr(sent, "id", None),
+                            size=_size_bytes, anime_name=series,
+                        )
+                except Exception as _e:
+                    print(f"   ⚠️ File-store save failed: {_e}")
                 return True
             except FloodWait as e:
                 print(f"   ⏳ Channel FloodWait: {e.value}s")

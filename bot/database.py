@@ -101,8 +101,13 @@ class Task:
         self.created_at = time.time()
         self.subscribers = [{'user_id': user_id, 'chat_id': chat_id}]
         self.series_name = "Unknown"
+        self.series_slug = None
         self.episode = 0
+        self.season = None
         self.is_movie = False
+        self.channel_only = False
+        self.anime_channel_id = None
+        self.channel_name = None
 
 
         self.batch_mode = False

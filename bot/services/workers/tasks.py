@@ -248,6 +248,57 @@ async def process_task(task, st):
         print(f"🔗 URL: {task.url[:60]}...")
         print(f"{'='*60}")
 
+        # File-store check (5 Dec 2026): if this episode is already in
+        # its set channel, serve it from the store — no re-download.
+        # - Batch for that channel: the file is already there, so the
+        #   episode counts as delivered without re-posting a duplicate.
+        # - DM / single request: the stored file_id is sent to the
+        #   requester. A dead file_id drops the entry and falls through
+        #   to a normal download.
+        try:
+            from bot.utils.file_store import lookup_file_entry, drop_file_entry
+            from bot.utils.anime_settings import resolve_anime_channel as _resolve_ch
+            _slug = getattr(task, "series_slug", None) or _slug_for_task(task)
+            _season = getattr(task, "season", None)
+            _ep = getattr(task, "episode", None)
+            _cached = lookup_file_entry(_slug, _season, _ep) if (_slug and _season and _ep) else None
+            if _cached:
+                _ch = _resolve_ch(getattr(task, "series_name", None), _slug)
+                if not _ch and getattr(task, "anime_channel_id", None):
+                    _ch = {"id": getattr(task, "anime_channel_id", None)}
+                if _ch and _cached.get("channel_id") and int(_cached["channel_id"]) == int(_ch["id"]):
+                    print(f"   🗄️ File-store hit: {_cached.get('key')} — already in channel, skipping download")
+                    task.valid_files = ["__cached__"]
+                    task.file_sizes = {"__cached__": _cached.get("size") or 0}
+                    task.channel_uploaded = True
+                    task.from_cache = True
+                    task.status = "completed"
+                    return True
+                try:
+                    from bot.services.workers.channel_upload import channel_caption
+                    _cap = channel_caption(
+                        _cached.get("anime") or getattr(task, "series_name", ""),
+                        _cached.get("season") or _season,
+                        _cached.get("episode") or _ep,
+                        _cached.get("quality") or "720p", "Hindi",
+                        size_bytes=_cached.get("size"),
+                    )
+                    await bot.send_video(
+                        chat_id=task.chat_id, video=_cached["file_id"],
+                        caption=_cap, supports_streaming=True,
+                    )
+                    print(f"   🗄️ File-store hit: {_cached.get('key')} — sent from store, no download")
+                    task.valid_files = ["__cached__"]
+                    task.file_sizes = {"__cached__": _cached.get("size") or 0}
+                    task.from_cache = True
+                    task.status = "completed"
+                    return True
+                except Exception as _e:
+                    print(f"   ⚠️ File-store send failed ({_e}) — dropping entry, downloading instead")
+                    drop_file_entry(_cached.get("key"))
+        except Exception as _e:
+            print(f"   ⚠️ File-store check failed: {_e}")
+
         files = []
 
 
