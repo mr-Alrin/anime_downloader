@@ -1,0 +1,465 @@
+
+
+
+
+import os
+import re
+import time
+import asyncio
+import traceback
+
+from bot.bot_instance import bot
+from bot.config import MAX_FILE_SIZE, FILE_CLEANUP_TIME
+from bot.database import active_downloads
+from bot.utils import (
+    fmt_bytes, clean_name,
+    ensure_all_mp4, process_downloaded_file,
+    split_video, validate_file, detect_website,
+    parse_filename, get_real_quality
+)
+from bot.utils.font import font
+from bot.services.scrapers import (
+    Downloader, Resolver, SmartCodedewResolver,
+    GDFlixDownloader, AnimeDubHindiFinder
+)
+from bot.services.workers.uploader import Uploader
+
+
+try:
+    from selenium.webdriver.common.by import By
+    from bot.services.selenium_fallback import get_driver
+except ImportError:
+    By = None
+    get_driver = None
+
+
+async def _try_animesalt_fallback(task, st):
+    """Toono failed for this episode — try the same episode on AnimeSalt.
+
+    Returns a list of downloaded file paths (possibly empty). Only used
+    for Toono episode tasks (needs season + absolute episode number).
+    MEGA is unreachable from the dev VM, so this returns [] there; on
+    the user's PC / Railway it downloads for real.
+    """
+    print("   🧂 Toono failed — trying AnimeSalt fallback...")
+    try:
+        from bot.services.scrapers.animesalt import fetch_animesalt_episode_files
+        files = await fetch_animesalt_episode_files(task, st)
+        if files:
+            print(f"   ✅ AnimeSalt fallback gave {len(files)} file(s)")
+        return files or []
+    except Exception as e:
+        print(f"   ❌ AnimeSalt fallback error: {e}")
+        return []
+
+
+async def _notify_owner_toono_error(task, reason):
+    """Tell the owner (DM) that Toono failed for an /anime task.
+
+    Only for tasks flagged anime_flow (the /anime command flow). The
+    channel batch and other flows keep their own reporting.
+    """
+    if not getattr(task, "anime_flow", False):
+        return
+    try:
+        from bot.database import db as _db
+
+        owner_id = _db.get("owner_id")
+        if not owner_id:
+            return
+        await bot.send_message(owner_id, font(
+            f"Toono error: `{task.series_name or 'Unknown'}` "
+            f"Ep `{getattr(task, 'episode', '?')}`\n\n"
+            f"`{(reason or 'failed')[:120]}`\n\n"
+            "Trying next source..."
+        ))
+    except Exception as e:
+        print(f"   ⚠️ Owner notify failed: {e}")
+
+
+async def _try_rareanimes_fallback(task, st):
+    """Try the same episode on RareAnimes. Returns files (maybe []).
+
+    RareAnimes is currently unresolvable from this environment
+    (rareanimes.app closes the connection; raretoonsindia.me now serves
+    gambling spam), so this normally returns [] and the chain moves on
+    to AnimeSalt. It is attempted honestly, never faked.
+    """
+    print("   🎭 Toono failed — trying RareAnimes fallback...")
+    try:
+        from bot.services.scrapers import Downloader, RareAnimesFinder
+        from bot.services.scrapers.animesalt import series_slug_from_toono_url
+
+        slug = series_slug_from_toono_url(getattr(task, "url", "") or "")
+        if not slug:
+            return []
+        url = f"https://rareanimes.app/{slug}/"
+        finder = RareAnimesFinder(st)
+        _title, _season, _latest, eps = await finder.get_info(url)
+        if not eps:
+            print("   ❌ RareAnimes fallback: no episodes found")
+            return []
+        ep_num = getattr(task, "episode", None)
+        ep_url = None
+        for item in eps:
+            if isinstance(item, tuple) and len(item) >= 3:
+                try:
+                    if ep_num and int(item[1]) == int(ep_num):
+                        ep_url = item[2]
+                        break
+                except (TypeError, ValueError):
+                    continue
+        if not ep_url:
+            print(f"   ❌ RareAnimes fallback: episode {ep_num} not found")
+            return []
+        dl = Downloader(task, st)
+        files = await dl.download(ep_url)
+        if files:
+            print(f"   ✅ RareAnimes fallback gave {len(files)} file(s)")
+        return files or []
+    except Exception as e:
+        print(f"   ❌ RareAnimes fallback error: {e}")
+        return []
+
+
+async def _try_fallback_chain(task, st, reason):
+    """Toono failed — notify owner, then RareAnimes, then AnimeSalt.
+
+    Returns downloaded file paths (possibly empty). This is the /anime
+    fallback chain: Toono -> RareAnimes -> AnimeSalt.
+    """
+    await _notify_owner_toono_error(task, reason)
+    files = await _try_rareanimes_fallback(task, st)
+    if files:
+        return files
+    return await _try_animesalt_fallback(task, st)
+
+
+async def process_task(task, st):
+    global active_downloads
+
+    try:
+        task.status = "downloading"
+        active_downloads[task.task_id] = task
+
+        def is_cancelled():
+            return task.cancelled
+
+
+        site_key, site_data = detect_website(task.url)
+
+        if site_key and isinstance(site_data, dict):
+            site_name = site_data.get('name', site_key)
+            site_type = site_data.get('type', 'unknown')
+        else:
+            site_name = site_key or "Unknown"
+            site_type = site_key or "unknown"
+
+        print(f"\n{'='*60}")
+        print(f"🌐 Website: {site_name}")
+        print(f"🔗 URL: {task.url[:60]}...")
+        print(f"{'='*60}")
+
+        files = []
+
+
+        if site_type in ['gdflix', 'gdflix_direct'] or site_key == 'gdflix':
+            await st.update(font(f"""
+{site_name} **Detected!**
+
+🎬 **{task.series_name}**
+📔 Episode: {task.episode or 'N/A'}
+
+🔍 Extracting download links...
+"""), force=True)
+
+            dl = GDFlixDownloader(task, st)
+            if "gdflix" in task.url and "/file/" in task.url:
+                result = await dl.download_from_gdflix(task.url)
+                if result:
+                    files = [result]
+            elif hasattr(task, 'episode_data') and task.episode_data:
+                files = await dl.download_all_qualities(task.episode_data)
+            else:
+                finder = AnimeDubHindiFinder(st)
+                title, season, latest_ep, redirect_url, episodes = await finder.get_info(task.url)
+                if episodes and latest_ep in episodes:
+                    task.episode_data = episodes[latest_ep]
+                    files = await dl.download_all_qualities(task.episode_data)
+
+
+        elif site_key == 'animesalt' or site_type == 'animesalt':
+            # Direct AnimeSalt episode link pasted by the user (or queued
+            # from an AnimeSalt series page). Downloads every quality the
+            # episode table offers via its MEGA links.
+            await st.update(font(f"""
+{site_name} **Detected!**
+
+🎬 **{task.series_name}**
+📔 Episode: {task.episode or 'N/A'}
+
+🧂 Downloading from AnimeSalt (MEGA)...
+"""), force=True)
+
+            from bot.services.scrapers.animesalt import download_animesalt_episode_url
+            files = await download_animesalt_episode_url(
+                task.url, getattr(task, "directory", None), st
+            )
+
+
+        elif site_type in ['codedew', 'codedew_direct', 'swift', 'swift_direct', 'rareanimes'] or site_key in ['toono', 'rareanimes', None]:
+            await st.update(font(f"""
+{site_name if site_key else '🔍 Processing'} **Detected!**
+
+🎬 **{task.series_name}**
+📔 Episode: {task.episode or 'N/A'}
+
+🔗 Resolving download URL...
+"""), force=True)
+
+            swift = None
+            salt_files = None
+            if "swift.multiquality" in task.url or "multiquality" in task.url.lower():
+                swift = task.url
+                print(f"✅ Direct Swift URL")
+            elif "codedew.com" in task.url.lower():
+                print(f"🔗 Codedew: {task.url[:60]}...")
+                await st.update(font(f"""
+🔗 **Resolving Codedew...**
+🎬 **{task.series_name}** • Episode {task.episode or 'N/A'}
+"""), force=True)
+
+                try:
+                    resolver = SmartCodedewResolver(st)
+                    cdn_url = await resolver.resolve(task.url)
+                    if cdn_url and 'cdn/ziptron' in cdn_url:
+                        swift = cdn_url
+                        print(f"   ✅ Smart resolved: {swift[:60]}...")
+                except Exception as e:
+                    print(f"   ⚠️ SmartResolver error: {e}")
+
+
+                if not swift and get_driver and By:
+                    print(f"\n   🌐 SELENIUM FALLBACK starting...")
+                    driver = None
+                    try:
+                        driver = get_driver()
+                        driver.set_page_load_timeout(45)
+                        driver.get(task.url)
+                        await asyncio.sleep(10)
+
+                        for browser_step in range(5):
+                            current_url = driver.current_url
+                            if 'cdn/ziptron' in current_url:
+                                swift = current_url
+                                break
+
+                            page_source = driver.page_source
+                            cdn_match = re.search(
+                                r'(https?://[^\s"\']*cdn/ziptron\.php/?\?[^\s"\']+)',
+                                page_source
+                            )
+                            if cdn_match:
+                                swift = cdn_match.group(1)
+                                break
+
+                            try:
+                                btn = driver.find_element(By.ID, 'mainActionBtn')
+                                href = btn.get_attribute('href')
+                                if href and 'javascript' not in href.lower() and href != '#':
+                                    if 'cdn/ziptron' in href:
+                                        swift = href
+                                        break
+                                    else:
+                                        driver.get(href)
+                                        await asyncio.sleep(8)
+                                        continue
+                            except:
+                                pass
+
+                            await asyncio.sleep(3)
+
+                        if not swift:
+                            final_url = driver.current_url
+                            if 'codedew' in final_url or 'multiquality' in final_url:
+                                swift = final_url
+
+                        driver.quit()
+                    except Exception as e:
+                        print(f"   ❌ Selenium error: {e}")
+                        if driver:
+                            try: driver.quit()
+                            except: pass
+
+                if not swift:
+                    await st.update(font("❌ **Failed: Could not resolve URL**"))
+                    task.status = "failed"
+                    return False
+
+                task.swift_url = swift
+            else:
+                print(f"🔍 Extracting from episode page...")
+                res = Resolver(st)
+                hidden = await res.get_hidden(task.url)
+                if not hidden:
+                    # Toono gave no hidden link (the Ep 208-225 failure).
+                    # Fallback chain: RareAnimes, then AnimeSalt.
+                    salt_files = await _try_fallback_chain(task, st, "Link not found")
+                    if not salt_files:
+                        await st.update(font("❌ **Failed: Link not found**"))
+                        task.status = "failed"
+                        return False
+                else:
+                    swift = await res.get_swift(hidden)
+                    if not swift:
+                        salt_files = await _try_fallback_chain(task, st, "Player URL not found")
+                        if not salt_files:
+                            await st.update(font("❌ **Failed: Player URL not found**"))
+                            task.status = "failed"
+                            return False
+
+            if salt_files:
+                files = salt_files
+            else:
+                dl = Downloader(task, st)
+                files = await dl.download(swift)
+                if not files and site_key == "toono":
+                    # Swift resolved but the scan found 0 files (Ep 215:
+                    # hidden link extracted fine, Juicy player read timed
+                    # out, Selenium found no download buttons, 3 scan
+                    # attempts, 0 files). Try the fallback chain
+                    # (RareAnimes, then AnimeSalt) before failing.
+                    salt_files = await _try_fallback_chain(task, st, "Download returned 0 files")
+                    if salt_files:
+                        files = salt_files
+        else:
+            await st.update(font(f"""
+❌ **Unsupported Website**
+
+🔗 URL: {task.url[:49]}...
+Supported: toono.in, rareanimes.app, animedubhindi.me, gdflix.dev
+"""))
+            task.status = "failed"
+            return False
+
+        if task.cancelled:
+            await st.update(font("❌ **Cancelled!** Files cleaned up."), force=True)
+            task.cleanup()
+            task.status = "cancelled"
+            return False
+
+        if not files:
+            await st.update(font("❌ **Download failed: No files received**"))
+            task.status = "failed"
+            return False
+
+        processed_files = []
+        for f in files:
+            if not os.path.exists(f):
+                continue
+            result = await process_downloaded_file(f, task.directory)
+            processed_files.extend(result)
+
+        files = processed_files
+        if not files:
+            await st.update(font("❌ **No video files found after processing**"))
+            task.status = "failed"
+            return False
+
+        final_files = []
+        for f in files:
+            if validate_file(f)[0]:
+                file_size = os.path.getsize(f)
+                if file_size > MAX_FILE_SIZE:
+                    split_parts = await split_video(f, task.directory, st)
+                    final_files.extend(split_parts)
+                else:
+                    final_files.append(f)
+
+        if not final_files:
+            await st.update(font("❌ **No valid files after processing**"))
+            task.status = "failed"
+            return False
+
+        final_files = ensure_all_mp4(final_files)
+        task.files = final_files
+        valid_files = [f for f in final_files if validate_file(f)[0]]
+        task.valid_files = valid_files
+        task.file_sizes = {f: os.path.getsize(f) for f in valid_files if os.path.exists(f)}
+
+        if task.cancelled:
+            await st.update(font("❌ **Cancelled!** Files cleaned up."), force=True)
+            task.cleanup()
+            task.status = "cancelled"
+            return False
+
+        task.status = "uploading"
+        up = Uploader(bot, st, task)
+        await up.upload_all()
+
+        total = sum(task.file_sizes.values())
+        flist_items = []
+        for f in valid_files:
+            fname = clean_name(os.path.basename(f))
+            quality = get_real_quality(f)
+            size = task.file_sizes.get(f, 0)
+            if "_Part" in fname:
+                flist_items.append(f"✅ {fname} - {fmt_bytes(size)}")
+            else:
+                flist_items.append(f"✅ {fname} - {quality}")
+
+        flist = "\n".join(flist_items)
+        file_info = parse_filename(os.path.basename(valid_files[0])) if valid_files else {}
+        display_name = file_info.get('name', task.series_name)
+
+        split_notice = "\n\n✂️ **Note:** Large file was split into parts" if any("_Part" in os.path.basename(f) for f in valid_files) else ""
+
+        if file_info.get('is_movie') or getattr(task, 'is_movie', False):
+            complete_msg = f"""
+🎉 **Movie Complete!**
+
+🎬 **{display_name}**
+
+{flist}
+
+💾 Total: {fmt_bytes(total)} • 👥 Sent to: {len(task.subscribers)} users{split_notice}
+"""
+        else:
+            ep = file_info.get('episode', task.episode)
+            complete_msg = f"""
+🎉 **Episode {ep} Complete!**
+
+📺 **{display_name}**
+
+{flist}
+
+💾 Total: {fmt_bytes(total)} • 👥 Sent to: {len(task.subscribers)} users{split_notice}
+"""
+
+        await st.update(font(complete_msg), force=True)
+        task.status = "completed"
+        task.upload_success = True
+        return True
+
+    except Exception as e:
+        print(f"❌ [ERROR] Process task failed: {e}")
+        traceback.print_exc()
+        try:
+            await st.send(font(f"❌ Error: {str(e)[:100]}"))
+        except:
+            pass
+        task.status = "failed"
+        task.upload_success = False
+        return False
+
+    finally:
+        if task.task_id in active_downloads:
+            del active_downloads[task.task_id]
+
+        if task.cancelled:
+            task.cleanup()
+        elif not hasattr(task, 'is_batch_child') or not task.is_batch_child:
+
+
+            from bot.services.workers.runner import delayed_cleanup
+            asyncio.create_task(delayed_cleanup(task, FILE_CLEANUP_TIME))
