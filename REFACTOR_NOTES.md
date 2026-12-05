@@ -4,6 +4,10 @@
 
 - User asked (5 Dec 2026): the CHANNEL SET / error screens showed Back, Home, Help, Close — remove Home and Help, only Back + Close. `_nav_kb()` in `anime.py` now defaults `home=False, help_btn=False`; all 21 call sites use `_nav_kb()` with no args, so every such screen is now Back + Close only.
 
+## Fixed — 6 Dec 2026 (/set_channel accepted channels the bot was not admin in)
+
+- Big bug found by the user: `/set_channel` said "CHANNEL SET" even when the bot was never added to that channel as admin (Ranma channel), so uploads silently fell back to DM and nobody knew why. `cmd_set_channel()` now verifies FIRST with `get_chat_member(channel_id, bot_id)`: if the bot is not an administrator/owner it refuses with "Bot Is Not Admin", and if the bot is not in the channel at all (or the ID is wrong) it refuses with "Cannot Reach Channel". The channel is only saved after this check passes.
+
 ## Fixed — 6 Dec 2026 (/website showed UNKNOWN for monitors)
 
 - `/website` showed `UNKNOWN` next to every `/set_monitor` anime: those entries store `site_key='multi'` (multi-source: Toono + RareAnimes + AnimeSalt), but `SUPPORTED_WEBSITES` has no 'multi' key, so the list fell back to '🔗 Unknown'. Cosmetic only — monitoring itself worked. `cmd_website()` now shows '🔀 Multi (Toono + RareAnimes + AnimeSalt)' for multi-source monitors.

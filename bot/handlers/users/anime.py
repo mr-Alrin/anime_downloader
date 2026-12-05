@@ -70,7 +70,9 @@ def _screen(heading, body):
     return f"<b>{heading}</b>\n\n<blockquote>{body}</blockquote>"
 
 
-def _nav_kb(main_row=None, back=True, home=True, help_btn=True, close=True):
+def _nav_kb(main_row=None, back=True, home=False, help_btn=False, close=True):
+    # 5 Dec 2026, user asked: only Back + Close on these screens.
+    # Home and Help removed (defaults off; callers can still opt in).
     rows = []
     if main_row:
         rows.append(main_row)
@@ -419,6 +421,30 @@ async def cmd_set_channel(c, m):
     slug = normalize_slug(name)
     if not slug:
         return await m.reply(font("Send an anime name."))
+    # 6 Dec 2026 — big bug found by user: /set_channel used to say
+    # "CHANNEL SET" even when the bot was never added to the channel
+    # (e.g. Ranma channel, no admin), so uploads silently fell back
+    # to DM and the user had no idea why. Verify FIRST: the bot must
+    # actually be an admin in that channel, otherwise refuse to save.
+    try:
+        _me = await c.get_me()
+        _member = await c.get_chat_member(channel_id, _me.id)
+        _status = getattr(_member, "status", None)
+        _status = getattr(_status, "value", _status) if _status is not None else None
+        if str(_status).lower() not in ("administrator", "owner", "creator"):
+            return await send_screen(c, m.chat.id, font(_screen(
+                "Bot Is Not Admin",
+                f"Channel: `{channel_id}`\n\n"
+                "Bot is in the channel but NOT an admin, so it cannot post there.\n\n"
+                "Make the bot an admin first, then send this command again.",
+            )), reply_markup=_nav_kb())
+    except Exception as _e:
+        return await send_screen(c, m.chat.id, font(_screen(
+            "Cannot Reach Channel",
+            f"Channel: `{channel_id}`\n\n"
+            "Bot is not in this channel (or the ID is wrong).\n\n"
+            "Add the bot to the channel and make it admin, then send this command again.",
+        )), reply_markup=_nav_kb())
     set_anime_channel(slug, channel_id, name, set_by=uid)
     await send_screen(c, m.chat.id, font(_screen(
         "Channel Set",
