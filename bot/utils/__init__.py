@@ -83,7 +83,10 @@ from .system import (
 )
 from .font import font
 from .status import Status
-from .help_text import HELP_ADMIN, HELP_OWNER, HELP_USER, get_help_buttons
+from .help_text import (
+    HELP_ADMIN, HELP_OWNER, HELP_USER, get_help_buttons,
+    get_start_buttons, ABOUT_TEXT, CHANNELS_TEXT,
+)
 from .buttons import btn, danger_btn, default_btn, kb, primary_btn, success_btn
 
 __all__ = [
@@ -117,5 +120,6 @@ __all__ = [
 
     "font", "Status",
     "get_help_buttons", "HELP_USER", "HELP_ADMIN", "HELP_OWNER",
+    "get_start_buttons", "ABOUT_TEXT", "CHANNELS_TEXT",
     "btn", "primary_btn", "success_btn", "danger_btn", "default_btn", "kb",
 ]

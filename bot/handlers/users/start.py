@@ -6,7 +6,7 @@ from bot.bot_instance import bot
 from bot.config import COOLDOWN_TIME
 from bot.database import db, save_db
 from bot.utils import (
-    get_help_buttons, get_premium_days_left,
+    get_help_buttons, get_start_buttons, get_premium_days_left,
     is_admin, is_owner, is_premium, role,
 )
 from bot.utils.font import font
@@ -23,7 +23,7 @@ async def cmd_start(c, m):
         save_db()
 
     is_premium_user = is_premium(uid)
-    keyboard = get_help_buttons(uid)
+    keyboard = get_start_buttons()
 
     if is_owner(uid):
         premium_status = "👑 Owner (Lifetime)"

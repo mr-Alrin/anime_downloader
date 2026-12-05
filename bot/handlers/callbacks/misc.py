@@ -4,18 +4,20 @@ from bot.bot_instance import bot
 from bot.config import COOLDOWN_TIME
 from bot.database import db
 from bot.utils import (
-    HELP_ADMIN, HELP_OWNER, HELP_USER, get_help_buttons,
+    HELP_ADMIN, HELP_OWNER, HELP_USER, get_help_buttons, get_start_buttons,
+    ABOUT_TEXT, CHANNELS_TEXT,
     get_premium_days_left, is_admin, is_owner, is_premium, role,
 )
-from bot.utils.buttons import kb, primary_btn
+from bot.utils.buttons import kb, primary_btn, danger_btn, default_btn
 from bot.utils.font import font
+from pyrogram import enums
 
 
 def is_master(uid):
     return uid in db.get('masters', set())
 
 
-@bot.on_callback_query(filters.regex(r"^(help_user|help_admin|help_owner|help_master|back_main)$"))
+@bot.on_callback_query(filters.regex(r"^(help_user|help_admin|help_owner|help_master|back_main|show_about|show_channels|start_main)$"))
 async def button_handler(c, q):
     uid = q.from_user.id
     data = q.data
@@ -23,6 +25,12 @@ async def button_handler(c, q):
     back_btn = kb([
         [primary_btn(font("🔙 Back to Menu"), callback_data="back_main")]
     ])
+
+    # Back + Close in a single row (6 Dec 2026, user asked).
+    about_back_btn = kb([[
+        default_btn(font("Back"), callback_data="start_main"),
+        danger_btn(font("Close"), callback_data="anime_close"),
+    ]])
 
     user_extra_btns = kb([
         [
@@ -33,7 +41,27 @@ async def button_handler(c, q):
     ])
 
     try:
-        if data == "help_user":
+        if data == "show_about":
+            await q.message.edit(
+                font(ABOUT_TEXT), reply_markup=about_back_btn,
+                parse_mode=enums.ParseMode.HTML,
+            )
+
+        elif data == "show_channels":
+            await q.message.edit(
+                font(CHANNELS_TEXT), reply_markup=about_back_btn,
+                parse_mode=enums.ParseMode.HTML,
+            )
+
+        elif data == "start_main":
+            name = q.from_user.first_name
+            await q.message.edit(font(f"""
+<b>HEY {name} 👋 HOW ARE YOU</b>
+
+<blockquote>I am an advance powerful anime downloader bot. I can provide anime episodes in Hindi — 360p, 720p and 1080p. Search any anime by name, download episodes, and monitor your favourite anime for new episodes.</blockquote>
+"""), reply_markup=get_start_buttons(), parse_mode=enums.ParseMode.HTML)
+
+        elif data == "help_user":
             await q.message.edit(font(HELP_USER), reply_markup=user_extra_btns)
 
         elif data == "help_admin":
@@ -49,7 +77,7 @@ async def button_handler(c, q):
                 await q.answer(font("❌ Owner access required!"), show_alert=True)
 
         elif data == "back_main":
-            keyboard = get_help_buttons(uid)
+            keyboard = get_start_buttons()
 
             if is_owner(uid):
                 premium_status = "👑 Owner (Lifetime)"

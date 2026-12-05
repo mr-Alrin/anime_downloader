@@ -4,6 +4,12 @@
 
 - User asked (5 Dec 2026): the CHANNEL SET / error screens showed Back, Home, Help, Close — remove Home and Help, only Back + Close. `_nav_kb()` in `anime.py` now defaults `home=False, help_btn=False`; all 21 call sites use `_nav_kb()` with no args, so every such screen is now Back + Close only.
 
+## Fixed — 6 Dec 2026 (start menu: About/Channels instead of User/Admin/Owner)
+
+- `/start` no longer shows User Commands / Admin Panel / Owner Panel buttons. New `get_start_buttons()`: [About] [Channels] in green (SUCCESS) on one row, [Close] in red (DANGER) below. `/help` still shows the old panels via `get_help_buttons()`.
+- About screen uses the user's exact text with hyperlinked words (no raw URLs): Community 'Ohk Shit' and Updates 'Click Here' link to https://t.me/ohk_shit, Owner 'Alrin @dr_nginx' is a plain @mention (blue/clickable — `font()` protects mentions). Channels screen lists Community + Updates Channel links. Back returns to the start menu (single-row Back + Close).
+- Reference checked 6 Dec 2026: @slave_purifier_bot's /start is itself a channels list (Anime/Movies/Webseries/Adult/Manhwa/Community/Developer lines, words hyperlinked, no raw t.me URLs, lines 2–7 in a blockquote, buttons only 'Back' + 'home' in one row). This bot keeps the user's requested separate About/Channels buttons; the link style (hyperlinked words, @mention developer) matches.
+
 ## Fixed — 6 Dec 2026 (thumbnail disappearing + buttons 2 lines + SENT TO channel name)
 
 - **Thumbnail gayab:** two causes. (1) `upload_to_user()` deleted the thumb file after EVERY upload — including the persistent per-anime `/set_thumb` file — so the next episode had no thumb and fell back to a video frame that sometimes failed. Persistent thumbs are now never deleted; only temp `auto_`/`dl_` thumbs are removed. (2) `make_thumb()` only tried a frame at 5s; it now retries at 30s and 1s.

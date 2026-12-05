@@ -1,6 +1,38 @@
 from .access import is_admin, is_owner
-from .buttons import kb, primary_btn
+from .buttons import kb, primary_btn, success_btn, danger_btn, default_btn
 from .font import font
+
+
+def get_start_buttons():
+    """Start menu buttons (6 Dec 2026, user asked): About + Channels
+    in green (SUCCESS), Close in red (DANGER) — one row each. The old
+    User Commands / Admin Panel / Owner Panel buttons are gone from
+    /start; /help still shows them via get_help_buttons()."""
+    return kb([
+        [
+            success_btn(font("About"), callback_data="show_about"),
+            success_btn(font("Channels"), callback_data="show_channels"),
+        ],
+        [danger_btn(font("Close"), callback_data="anime_close")],
+    ])
+
+
+ABOUT_TEXT = """
+›› Community: <a href="https://t.me/ohk_shit">Ohk Shit</a>
+›› Updates Channel: <a href="https://t.me/ohk_shit">Click Here</a>
+›› Owner: Alrin @dr_nginx
+›› Language: Python 3
+›› Library: Pyrogram v2
+›› Database: Mongo DB
+›› Developer:
+"""
+
+CHANNELS_TEXT = """
+›› Community: <a href="https://t.me/ohk_shit">Ohk Shit</a>
+›› Updates Channel: <a href="https://t.me/ohk_shit">Click Here</a>
+
+Tap a link to open the channel.
+"""
 
 
 def get_help_buttons(user_id):
