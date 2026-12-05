@@ -115,7 +115,7 @@ SUPPORTED_WEBSITES = {
         'has_episode': True
     },
     'rareanimes': {
-        'patterns': ['rareanimes.app', 'rareanimes.buzz', 'rareanimes.foo', 'raretoonsindia.me', 'raretoonsindia.in', 'raretoonsindia.com'],
+        'patterns': ['rareanimes.app', 'rareanimes.buzz', 'rareanimes.foo', 'rareanimes.mov', 'rareanimes.com', 'raretoonsindia.me', 'raretoonsindia.in', 'raretoonsindia.com'],
         'name': '🎭 RareAnimes',
         'type': 'rareanimes',
         'has_series': False,
