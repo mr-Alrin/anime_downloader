@@ -1,5 +1,9 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (channel: all qualities, not just 720p)
+
+- Channel only ever got 720p even when 3 qualities were downloaded: `_upload_to_channel()` skipped every file except the single "preferred" one (`QUALITY_PREFERENCE = ["720p", "1080p", "480p", "360p"]`, 720p first). The skip is removed — the uploader calls `_upload_to_channel()` once per downloaded file, so 720p + 1080p + 480p all go to the channel now, each with its own caption and its own file-store entry. (If a source only downloads one quality, the channel still only gets that one — that is a download-side limit, not a channel limit.)
+
 ## Fixed — 5 Dec 2026 (channel caption format + blue @ohk_shit)
 
 - Channel caption is now the user's format: `Episode :- 08` / `🗣 Language :- Hindi Dub` / `🟡 Quality :- 2160p [4k]` / divider / `powered by : @ohk_shit` (box format retired). 2160p gets a `[4k]` label; episode is zero-padded to 2 digits.

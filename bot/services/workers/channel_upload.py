@@ -158,12 +158,13 @@ class ChannelUploadMixin:
         anime_name, clean_filename, dur, w, h, user_id, user_message,
         thumb=None,
     ):
-        preferred = self._channel_preferred_file()
-        if preferred and os.path.abspath(original_path) != os.path.abspath(preferred):
-            print(f"   ⏭️ Channel: skip {os.path.basename(original_path)} "
-                  f"(preferred is {os.path.basename(preferred)})")
-            return None
-
+        # All qualities go to the channel (5 Dec 2026, user asked): the
+        # old code only sent the single "preferred" file (720p first) and
+        # skipped 1080p/480p/360p, so the channel only ever got 720p
+        # even when all qualities were downloaded. _upload_to_channel
+        # is called once per downloaded file, so removing the skip is
+        # all it takes — each quality is posted with its own caption
+        # and its own file-store entry.
         quality = _norm_quality(self.current_quality)
         if not quality:
             quality = _norm_quality(get_quality(os.path.basename(original_path)))
