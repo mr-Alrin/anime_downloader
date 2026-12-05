@@ -147,7 +147,6 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
         elif site_key == 'rareanimes':
             finder = RareAnimesFinder(st)
             result = await finder.get_info(url)
-
             title = result[0] if len(result) > 0 else None
             detected_season = result[1] if len(result) > 1 else 1
             latest_ep = result[2] if len(result) > 2 else None
@@ -261,6 +260,11 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
         task = Task(uid, m.chat.id, "batch", content_key, url)
         task.series_name = title
         task.site_key = site_key
+        # Series slug for fallbacks (e.g. Toono when a RareAnimes link
+        # fails). From the season-page URL: ".../naruto-shippuden-season-10-..."
+        # -> "naruto-shippuden". Falls back to the title in tasks.py.
+        _m = re.search(r"/([a-z0-9]+(?:-[a-z0-9]+)*?)-season-\d+", url.lower())
+        task.series_slug = _m.group(1) if _m else None
 
 
         success, message = add_to_queue('batch', task, st, download_eps)

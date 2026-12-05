@@ -102,6 +102,7 @@ async def process_batch(task, episodes, st):
                     ep_url
                 )
                 ep_task.series_name = task.series_name
+                ep_task.series_slug = getattr(task, 'series_slug', None)
                 ep_task.episode = ep_num
                 if ep_season:
                     ep_task.season = ep_season

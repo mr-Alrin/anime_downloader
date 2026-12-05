@@ -257,6 +257,11 @@ def detect_website(url):
 
     if "raretoonsindia" in url_lower or "rti" in url_lower:
         key = "rareanimes"
+    elif "animetoonhindi" in url_lower:
+        # RareAnimes' WatchMultiQuality links land on animetoonhindi.com.
+        # Must be checked BEFORE "toono" — "animeTOONhindi" contains
+        # "toono" as a substring and was mis-detected as Toono.
+        key = "rareanimes"
     elif "toono" in url_lower:
         key = "toono"
     elif "animedub" in url_lower:

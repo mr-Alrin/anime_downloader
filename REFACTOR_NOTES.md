@@ -1,5 +1,12 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (RareAnimes batch 0/7: Toono fallback)
+
+- **Diagnosis (log-confirmed):** `/batch` RareAnimes S10 Ep 19–25 found all 7 episodes but downloaded 0 in 43s. Log shows every episode hit `animetoonhindi.com/zipper/?url=...` then `Toono failed — trying RareAnimes fallback...` and moved on. Root cause: RareAnimes' WatchMultiQuality links are JS-player pages (animetoonhindi.com/zipper/ → streambeta → argon.razorshell.space JWPlayer) with no `data-url` / swift / codedew link, so `Resolver.get_hidden()` returns None. The old fallback chain then tried RareAnimes again and AnimeSalt from a Toono URL — both need a Toono URL, which a zipper task does not have, so both returned [] silently.
+- **Fix:** new `_try_toono_fallback()` in `tasks.py` — when a RareAnimes task fails, try the same season/episode on Toono (whose Juicy player the bot already handles): slug from `task.series_slug` (set by `/batch` from the season-page URL) or from the series title, `Finder.get_info("https://toono.in/series/<slug>")`, match S/E, `get_hidden` → `get_swift` → `Downloader.download()`. `_try_fallback_chain()` now routes RareAnimes tasks to Toono first, then AnimeSalt. `process_batch()` copies `series_slug` to each episode task, and the 0-files fallback now also runs for `rareanimes` tasks.
+- **Detection fix:** `detect_website()` now checks `animetoonhindi` → `rareanimes` BEFORE `toono` — "animeTOONhindi" contains "toono" as a substring and was mis-detected as Toono (hence the log's "Toono failed" for RareAnimes episodes).
+- **Note:** a `rareanimes.app` DNS failure in the log (line 463) was from a bot process still running pre-fix code / an old lookup; the current code uses `.buzz`/`.foo`/`.mov`/`.com` only.
+
 ## Fixed — 5 Dec 2026 (RareAnimes domain moved, not down)
 
 - **Correction: RareAnimes is NOT down — it moved domain.** The old `rareanimes.app` no longer serves the site (it redirects to `www.rareanimes.buzz`, season pages live on `rareanimes.foo`); the old `raretoonsindia.me` domain serves gambling spam. Verified live 5 Dec 2026: `rareanimes.buzz/naruto-shippuden/` lists Seasons 1–22, 500+ episodes, 1080p/720p/480p, and the Season 10 page (`rareanimes.foo/hindi/naruto-shippuden-season-10-...`) lists Episodes 01–25 with Hindi WatchMultiQuality links.

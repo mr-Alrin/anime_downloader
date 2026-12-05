@@ -92,6 +92,10 @@ async def _try_rareanimes_fallback(task, st):
 
         slug = series_slug_from_toono_url(getattr(task, "url", "") or "")
         if not slug:
+            # Not a Toono URL (e.g. a RareAnimes/zipper task) — derive
+            # the slug from the batch task / series title instead.
+            slug = _slug_for_task(task)
+        if not slug:
             return []
         url = f"https://www.rareanimes.buzz/{slug}/"
         finder = RareAnimesFinder(st)
@@ -125,14 +129,98 @@ async def _try_rareanimes_fallback(task, st):
 async def _try_fallback_chain(task, st, reason):
     """Toono failed — notify owner, then RareAnimes, then AnimeSalt.
 
+    For a RareAnimes task the chain is different: RareAnimes again is
+    pointless, so try Toono first (its Juicy player is what the bot
+    already knows how to download from), then AnimeSalt.
+
     Returns downloaded file paths (possibly empty). This is the /anime
     fallback chain: Toono -> RareAnimes -> AnimeSalt.
     """
     await _notify_owner_toono_error(task, reason)
+    url = (getattr(task, "url", "") or "").lower()
+    if getattr(task, "site_key", None) == "rareanimes" or "animetoonhindi" in url or "rareanimes" in url:
+        files = await _try_toono_fallback(task, st)
+        if files:
+            return files
+        return await _try_animesalt_fallback(task, st)
     files = await _try_rareanimes_fallback(task, st)
     if files:
         return files
     return await _try_animesalt_fallback(task, st)
+
+
+def _slug_for_task(task):
+    """Series slug for fallback lookups, from the batch task if set,
+    else from the series title ("Naruto Shippuden Season 10 - ..." ->
+    "naruto-shippuden")."""
+    slug = getattr(task, "series_slug", None)
+    if slug:
+        return slug
+    from bot.utils.anime_settings import normalize_slug
+    name = (getattr(task, "series_name", "") or "").strip()
+    if not name:
+        return ""
+    name = re.split(r"\s+Season\s+\d+", name, flags=re.I)[0]
+    name = re.split(r"\s+[-–—]\s+", name)[0]
+    return normalize_slug(name)
+
+
+async def _try_toono_fallback(task, st):
+    """RareAnimes failed for this episode — try the same season/episode
+    on Toono, whose player the bot already handles. Returns file paths
+    (possibly empty).
+
+    Why this exists (5 Dec 2026, Naruto S10 Ep 19-25 batch, 0/7):
+    RareAnimes' WatchMultiQuality links are animetoonhindi.com/zipper/
+    JS-player pages — no data-url / swift / codedew link for
+    Resolver.get_hidden() to extract, so every episode failed in ~6s
+    and the old fallback chain (RareAnimes again, then AnimeSalt from a
+    Toono URL) could not even derive a slug from a zipper URL.
+    """
+    print("   📺 RareAnimes failed — trying Toono fallback...")
+    try:
+        from bot.services.scrapers import Finder
+        slug = _slug_for_task(task)
+        season = getattr(task, "season", None)
+        episode = getattr(task, "episode", None)
+        if not slug or not season or not episode:
+            print(f"   ❌ Toono fallback: cannot derive slug/season/episode (slug={slug!r} S={season} E={episode})")
+            return []
+        f = Finder(st)
+        _title, _last_season, _latest, all_eps = await f.get_info(
+            f"https://toono.in/series/{slug}"
+        )
+        if not all_eps:
+            print("   ❌ Toono fallback: no episodes found")
+            return []
+        ep_url = None
+        for item in all_eps:
+            try:
+                if len(item) >= 3 and int(item[0]) == int(season) and int(item[1]) == int(episode):
+                    ep_url = item[2]
+                    break
+            except (TypeError, ValueError):
+                continue
+        if not ep_url:
+            print(f"   ❌ Toono fallback: S{season}E{episode} not found")
+            return []
+        res = Resolver(st)
+        hidden = await res.get_hidden(ep_url)
+        if not hidden:
+            print("   ❌ Toono fallback: no hidden link")
+            return []
+        swift = await res.get_swift(hidden)
+        if not swift:
+            print("   ❌ Toono fallback: no swift URL")
+            return []
+        dl = Downloader(task, st)
+        files = await dl.download(swift)
+        if files:
+            print(f"   ✅ Toono fallback gave {len(files)} file(s)")
+        return files or []
+    except Exception as e:
+        print(f"   ❌ Toono fallback error: {e}")
+        return []
 
 
 async def process_task(task, st):
@@ -323,12 +411,13 @@ async def process_task(task, st):
             else:
                 dl = Downloader(task, st)
                 files = await dl.download(swift)
-                if not files and site_key == "toono":
+                if not files and site_key in ("toono", "rareanimes"):
                     # Swift resolved but the scan found 0 files (Ep 215:
                     # hidden link extracted fine, Juicy player read timed
                     # out, Selenium found no download buttons, 3 scan
                     # attempts, 0 files). Try the fallback chain
-                    # (RareAnimes, then AnimeSalt) before failing.
+                    # (RareAnimes, then AnimeSalt — or Toono first for a
+                    # RareAnimes task) before failing.
                     salt_files = await _try_fallback_chain(task, st, "Download returned 0 files")
                     if salt_files:
                         files = salt_files
