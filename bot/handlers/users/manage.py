@@ -68,7 +68,15 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
 
     for i, data in enumerate(user_monitors, 1):
         site_key = data.get('site_key', 'unknown')
-        site_data = SUPPORTED_WEBSITES.get(site_key, {'name': '🔗 Unknown'})
+        # /set_monitor creates multi-source entries (site_key 'multi':
+        # Toono + RareAnimes + AnimeSalt). SUPPORTED_WEBSITES has no
+        # 'multi' key, so it used to show '🔗 Unknown' — cosmetic only,
+        # monitoring worked fine.
+        if site_key == 'multi':
+            site_name = '🔀 Multi (Toono + RareAnimes + AnimeSalt)'
+        else:
+            site_data = SUPPORTED_WEBSITES.get(site_key, {'name': '🔗 Unknown'})
+            site_name = site_data['name']
 
         title = data.get('series_name', 'Unknown')
         season = data.get('last_season', 1)
@@ -76,7 +84,7 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
         monitor_url = data.get('monitor_url', data.get('series_url', 'N/A'))
 
         text += f"""**{i}. {title}**
-   {site_data['name']} • S{season} Ep {episode}
+   {site_name} • S{season} Ep {episode}
    🔗 `{monitor_url[:50]}...`
 
 """

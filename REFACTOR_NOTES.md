@@ -4,6 +4,10 @@
 
 - User asked (5 Dec 2026): the CHANNEL SET / error screens showed Back, Home, Help, Close — remove Home and Help, only Back + Close. `_nav_kb()` in `anime.py` now defaults `home=False, help_btn=False`; all 21 call sites use `_nav_kb()` with no args, so every such screen is now Back + Close only.
 
+## Fixed — 6 Dec 2026 (/website showed UNKNOWN for monitors)
+
+- `/website` showed `UNKNOWN` next to every `/set_monitor` anime: those entries store `site_key='multi'` (multi-source: Toono + RareAnimes + AnimeSalt), but `SUPPORTED_WEBSITES` has no 'multi' key, so the list fell back to '🔗 Unknown'. Cosmetic only — monitoring itself worked. `cmd_website()` now shows '🔀 Multi (Toono + RareAnimes + AnimeSalt)' for multi-source monitors.
+
 ## Fixed — 5 Dec 2026 (direct link -> set channel, not DM)
 
 - Direct link (Toono etc.) sent to the bot went to DM even when a channel was set: the URL handler created tasks with NO channel info (unlike the AnimeSalt/RareAnimes branches, which resolved the channel). New helper `_set_task_channel()` in `urls.py` now runs for Toono series/episode/movie links and the RareAnimes fallback — it resolves the channel from the title AND the URL slug. The URL slug matters for Ranma: Toono's title is 'Ranma ½' (slug 'ranma-1-2') but the channel was set as 'Ranma Half', so title-only matching failed; the episode URL '.../episode/ranma-half-1x10/' carries the matching slug 'ranma-half'. The uploader also now tries `task.series_slug` first when resolving the channel.
