@@ -15,6 +15,31 @@ from bot.utils import (
 )
 from bot.utils.anime_settings import resolve_anime_channel
 from bot.utils.font import font
+import re
+
+
+def _set_task_channel(task, title, url=""):
+    """Attach the set channel to a direct-link task (5 Dec 2026).
+
+    Direct links (Toono etc.) used to create tasks with NO channel
+    info, so uploads fell back to DM even when a channel was set.
+    The URL slug is tried too: e.g. Toono's title is 'Ranma ½'
+    (slug 'ranma-1-2') but the channel was set as 'Ranma Half' —
+    the episode URL '.../episode/ranma-half-1x10/' carries the
+    matching slug 'ranma-half'. Returns the channel dict or None.
+    """
+    candidates = [t for t in [title] if t]
+    if url:
+        m = re.search(r"/(?:series|episode|movies?)/([a-z0-9]+(?:-[a-z0-9]+)*?)(?:-\d+x\d+)?/?(?:$|[?#])", url.lower())
+        if m:
+            task.series_slug = m.group(1)
+            candidates.append(m.group(1))
+    ch = resolve_anime_channel(*candidates) if candidates else None
+    if ch:
+        task.anime_channel_id = ch["id"]
+        task.channel_only = True
+        task.channel_name = ch.get("name") or title
+    return ch
 
 
 async def handle_url(c, m):
@@ -348,6 +373,7 @@ async def handle_url(c, m):
                 task.series_name = title
                 task.episode = latest_ep
                 task.site_key = 'toono'
+                _set_task_channel(task, title, ep_url)
 
                 success, message = add_to_queue('single', task, st)
                 await msg.edit(font(f"""
@@ -386,6 +412,7 @@ async def handle_url(c, m):
             task.series_name = title
             task.is_movie = True
             task.site_key = 'toono'
+            _set_task_channel(task, title, url)
 
             success, message = add_to_queue('single', task, st)
             await msg.edit(font(f"""
@@ -420,6 +447,7 @@ async def handle_url(c, m):
                 task.series_name = title
                 task.episode = latest_ep
                 task.site_key = 'toono'
+                _set_task_channel(task, title, ep_url)
 
                 success, message = add_to_queue('single', task, st)
                 await msg.edit(font(f"""
@@ -435,6 +463,7 @@ async def handle_url(c, m):
                 task = Task(uid, cid, "episode", content_key, url)
                 task.series_name = "Toono Download"
                 task.site_key = 'toono'
+                _set_task_channel(task, "Toono Download", url)
 
                 success, message = add_to_queue('single', task, st)
                 await msg.edit(font(f"""
@@ -470,6 +499,7 @@ async def handle_url(c, m):
                     task.series_name = title
                     task.episode = latest_ep
                     task.site_key = 'rareanimes'
+                    _set_task_channel(task, title, ep_url)
 
                     success, message = add_to_queue('single', task, st)
                     await msg.edit(font(f"""

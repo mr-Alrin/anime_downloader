@@ -219,6 +219,7 @@ class Uploader(ChannelUploadMixin):
                 # resolve_anime_channel().
                 anime_slug = normalize_slug(display_name) or normalize_slug(anime)
                 per_anime_channel = resolve_anime_channel(
+                    getattr(self.task, "series_slug", None),
                     getattr(self.task, "series_name", None),
                     display_name,
                     anime,

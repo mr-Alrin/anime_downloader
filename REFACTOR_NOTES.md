@@ -1,5 +1,13 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (nav buttons: only Back + Close)
+
+- User asked (5 Dec 2026): the CHANNEL SET / error screens showed Back, Home, Help, Close — remove Home and Help, only Back + Close. `_nav_kb()` in `anime.py` now defaults `home=False, help_btn=False`; all 21 call sites use `_nav_kb()` with no args, so every such screen is now Back + Close only.
+
+## Fixed — 5 Dec 2026 (direct link -> set channel, not DM)
+
+- Direct link (Toono etc.) sent to the bot went to DM even when a channel was set: the URL handler created tasks with NO channel info (unlike the AnimeSalt/RareAnimes branches, which resolved the channel). New helper `_set_task_channel()` in `urls.py` now runs for Toono series/episode/movie links and the RareAnimes fallback — it resolves the channel from the title AND the URL slug. The URL slug matters for Ranma: Toono's title is 'Ranma ½' (slug 'ranma-1-2') but the channel was set as 'Ranma Half', so title-only matching failed; the episode URL '.../episode/ranma-half-1x10/' carries the matching slug 'ranma-half'. The uploader also now tries `task.series_slug` first when resolving the channel.
+
 ## Fixed — 5 Dec 2026 (channel: all qualities, not just 720p)
 
 - Channel only ever got 720p even when 3 qualities were downloaded: `_upload_to_channel()` skipped every file except the single "preferred" one (`QUALITY_PREFERENCE = ["720p", "1080p", "480p", "360p"]`, 720p first). The skip is removed — the uploader calls `_upload_to_channel()` once per downloaded file, so 720p + 1080p + 480p all go to the channel now, each with its own caption and its own file-store entry. (If a source only downloads one quality, the channel still only gets that one — that is a download-side limit, not a channel limit.)
