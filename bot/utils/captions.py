@@ -228,6 +228,11 @@ def apply_caption_variables(template, file_name, season, episode, language, qual
     caption = re.sub(r'\{q\}', quality, caption, flags=re.IGNORECASE)
     caption = re.sub(r'\{sz\}', size_str, caption, flags=re.IGNORECASE)
     caption = re.sub(r'\{d\}', duration_str, caption, flags=re.IGNORECASE)
+    # Safety net (5 Dec 2026): a template must never leak a raw
+    # {S} / {E} / {Q} / {SZ} / {D} / {F} / {L} placeholder to Telegram.
+    # Any placeholder left after the replacements above (e.g. an
+    # unknown {X}) is replaced with 'N/A' instead of being posted raw.
+    caption = re.sub(r'\{[a-z]{1,2}\}', 'N/A', caption, flags=re.IGNORECASE)
     return caption
 
 
@@ -242,6 +247,9 @@ def apply_custom_caption(template, file_name, season, episode, language, quality
     except Exception as e:
         print(f"Caption error: {e}")
         caption = template
+        # Fallback replacements must be case-insensitive too — the old
+        # fallback used lowercase-only .replace(), so an uppercase
+        # template ({S}, {E}, {Q}...) was posted raw to Telegram.
         caption = re.sub(r'\{f\}', str(file_name), caption, flags=re.IGNORECASE)
         caption = re.sub(r'\{s\}(?!z)', str(season), caption, flags=re.IGNORECASE)
         caption = re.sub(r'\{e\}', str(episode), caption, flags=re.IGNORECASE)
@@ -249,6 +257,7 @@ def apply_custom_caption(template, file_name, season, episode, language, quality
         caption = re.sub(r'\{q\}', str(quality), caption, flags=re.IGNORECASE)
         caption = re.sub(r'\{sz\}', str(size_str), caption, flags=re.IGNORECASE)
         caption = re.sub(r'\{d\}', str(duration_str), caption, flags=re.IGNORECASE)
+        caption = re.sub(r'\{[a-z]{1,2}\}', 'N/A', caption, flags=re.IGNORECASE)
         caption = re.sub(r'\[.*?\]', '', caption)
         return caption
 

@@ -13,6 +13,7 @@ from bot.utils import (
     check_force_sub, clean_page_title, cooldown_check, detect_website,
     is_banned, premium_check, safe_request, update_cooldown,
 )
+from bot.utils.anime_settings import resolve_anime_channel
 from bot.utils.font import font
 
 
@@ -249,12 +250,22 @@ async def handle_url(c, m):
                 task.season = season
                 task.episode = episode
                 task.site_key = 'animesalt'
+                # Channel routing fix (5 Dec 2026): carry the per-anime
+                # channel on the task itself. The uploader used to look
+                # the channel up only from the downloaded (MEGA) filename,
+                # which does not slug-match 'Naruto Shippuden', so these
+                # episodes went to DM even though a channel was set.
+                _ch = resolve_anime_channel(series_name)
+                if _ch:
+                    task.anime_channel_id = _ch["id"]
+                    task.channel_only = True
                 success, message = add_to_queue('single', task, st)
                 await msg.edit(font(f"""
 🧂 **AnimeSalt**
 
 🎬 **{series_name}**
 🏝️ Season {season} • Episode {episode}
+{"🗄️ Channel: `" + str(_ch["id"]) + "`" if _ch else "👤 DM (no channel set for this anime)"}
 
 📥 **{message}**
 """))
@@ -285,6 +296,10 @@ async def handle_url(c, m):
                 task.season = last_season
                 task.episode = latest_ep
                 task.site_key = 'animesalt'
+                _ch = resolve_anime_channel(title)
+                if _ch:
+                    task.anime_channel_id = _ch["id"]
+                    task.channel_only = True
                 success, message = add_to_queue('single', task, st)
                 await msg.edit(font(f"""
 🧂 **AnimeSalt**

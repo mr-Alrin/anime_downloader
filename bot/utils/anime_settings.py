@@ -14,6 +14,7 @@ replace them.
 
 import os
 import re
+import unicodedata
 
 from bot.config import THUMB_DIR
 from bot.database import db, save_db
@@ -21,6 +22,7 @@ from bot.database import db, save_db
 __all__ = [
     "normalize_slug",
     "anime_channel",
+    "resolve_anime_channel",
     "set_anime_channel",
     "anime_thumb_path",
     "set_anime_thumb",
@@ -32,11 +34,98 @@ __all__ = [
 
 
 def normalize_slug(name):
-    """'Black Clover' -> 'black-clover'; 'Mob Psycho 100' -> 'mob-psycho-100'."""
+    """'Black Clover' -> 'black-clover'; 'Mob Psycho 100' -> 'mob-psycho-100'.
+
+    Diacritics are folded first, so 'Naruto Shippūden' and
+    'Naruto Shippuden' give the same slug. Without this, a channel set
+    with /set_channel as 'Naruto Shippuden' never matched the monitor /
+    finder title 'Naruto Shippūden — Hindi Watch/Download', and uploads
+    fell back to DM instead of the channel.
+    """
     if not name:
         return ""
-    slug = re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower())
+    folded = unicodedata.normalize("NFKD", str(name))
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    slug = re.sub(r"[^a-z0-9]+", "-", folded.strip().lower())
     return slug.strip("-")
+
+
+def _slug_tokens(slug):
+    return [t for t in (slug or "").split("-") if t]
+
+
+def resolve_anime_channel(*names):
+    """Find a set channel for any of the given series names.
+
+    Tries, in order, for each name:
+    1. exact normalized slug,
+    2. slug with common suffixes stripped ('hindi-watch-download',
+       'hindi-dubbed', 'hindi', 'watch-download', ...),
+    3. first-two-token slug ('naruto-shippuden'),
+    4. any stored channel whose slug shares the first two tokens.
+    Returns {'id': int, 'name': str} or None.
+    """
+    channels = _channels()
+    if not channels:
+        return None
+    suffixes = (
+        "hindi-watch-download",
+        "hindi-dubbed",
+        "hindi",
+        "watch-download",
+        "watch",
+        "download",
+        "dubbed",
+    )
+    for name in names:
+        if not name:
+            continue
+        slug = normalize_slug(name)
+        if not slug:
+            continue
+        if slug in channels and isinstance(channels[slug], dict) and channels[slug].get("id"):
+            return channels[slug]
+        # Strip trailing suffix tokens one at a time.
+        tokens = _slug_tokens(slug)
+        for _ in range(len(tokens)):
+            candidate = "-".join(tokens)
+            if candidate in channels and isinstance(channels[candidate], dict) and channels[candidate].get("id"):
+                return channels[candidate]
+            if tokens and "-".join(tokens[-1:]) in suffixes:
+                tokens = tokens[:-1]
+                continue
+            # Also try dropping a trailing suffix phrase.
+            stripped = candidate
+            for suf in suffixes:
+                if stripped.endswith("-" + suf):
+                    stripped = stripped[: -(len(suf) + 1)]
+                    break
+            if stripped != candidate:
+                tokens = _slug_tokens(stripped)
+                continue
+            break
+        # First-two-token fallback, e.g. 'naruto-shippuden'.
+        tokens = _slug_tokens(slug)
+        if len(tokens) >= 2:
+            candidate = "-".join(tokens[:2])
+            if candidate in channels and isinstance(channels[candidate], dict) and channels[candidate].get("id"):
+                return channels[candidate]
+            for stored_slug, entry in channels.items():
+                if not isinstance(entry, dict) or not entry.get("id"):
+                    continue
+                if _slug_tokens(stored_slug)[:2] == tokens[:2]:
+                    return entry
+    return None
+
+
+def anime_channel(slug):
+    """{'id': int, 'name': str} for this anime, or None.
+
+    Now goes through resolve_anime_channel, so a finder title like
+    'Naruto Shippūden — Hindi Watch/Download' still finds the channel
+    set as 'Naruto Shippuden'.
+    """
+    return resolve_anime_channel(slug)
 
 
 def _channels():

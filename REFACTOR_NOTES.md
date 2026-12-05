@@ -1,5 +1,12 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (channel routing + caption, VPS)
+
+- **AnimeSalt / monitor episodes went to DM instead of the channel:** the channel was looked up only from the downloaded filename, and finder titles like `Naruto Shippūden — Hindi Watch/Download` never slug-matched the name the channel was set with (`Naruto Shippuden`). `normalize_slug()` now folds diacritics (ū → u), `resolve_anime_channel()` strips suffixes (`hindi-watch-download`, `hindi-dubbed`, …) and falls back to the first two tokens, and `uploader.py` now tries `task.series_name` FIRST, then the filename. AnimeSalt direct-link tasks in `urls.py` also carry `anime_channel_id` / `channel_only` on the task itself, so the reply now shows whether it will go to the channel or DM.
+- **Channel caption:** now the box format with real values (Season / Episode / Language / Quality / Size / Duration) plus `🔰 JOIN CHANNEL : @OHK_SHIT` — the old 3-line caption is gone. Size/duration come from the actual uploaded file.
+- **Caption placeholders leaking raw:** a custom caption template could be posted with literal `{S} {E} {Q} {SZ} {D}` (uppercase placeholders survived the old lowercase-only fallback). All placeholder replacements are now case-insensitive, and any leftover `{..}` placeholder is replaced with `N/A` instead of being posted raw.
+- **RareAnimes — still NOT usable (checked live 5 Dec 2026):** `rareanimes.app` returns no response (curl 000 / error 52) and `raretoonsindia.me` redirects to a gambling site (88IBET / pumabet307). No code change for it — the chain stays Toono → AnimeSalt.
+
 Refactored from the original single-file layout into a split package.
 Behaviour is preserved except for the fixes listed under "Fixed".
 

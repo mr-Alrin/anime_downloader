@@ -7,7 +7,8 @@ from pyrogram.errors import FloodWait
 
 from bot.utils.anime_settings import anime_rename, apply_rename_template, normalize_slug
 from bot.utils.font import font
-from bot.utils.formatting import get_quality
+from bot.utils.formatting import fmt_bytes, get_quality
+from bot.utils.media import fmt_dur
 
 QUALITY_PREFERENCE = ["720p", "1080p", "480p", "360p"]
 
@@ -43,7 +44,24 @@ def channel_filename(series, season, episode, quality, language, rename_template
     return f"@ohk_shit {series}[S{s:02d}E{e:03d}][{q}] [{lang}].mp4"
 
 
-def channel_caption(series, season, episode, quality, language):
+def channel_caption(series, season, episode, quality, language, size_bytes=None, duration=None):
+    """Channel caption — box format with real values, never raw {placeholders}.
+
+    Format (5 Dec 2026, user's custom-caption layout, values filled):
+        🎬 Naruto Shippuden
+        ╭━━━━━━━━━━━━━━━━━━━╮
+        │ 🏝️ Season: 10
+        │ 📺 Episode: 215
+        │ 🌐 Language: Hindi
+        │ 📊 Quality: 720p
+        │ 📦 Size: 227.7 MB
+        │ ⏱️ Duration: 23:12
+        ╰━━━━━━━━━━━━━━━━━━━╯
+        🔰 JOIN CHANNEL : @OHK_SHIT
+
+    The old 3-line caption is gone. Size/duration are optional — when
+    unknown they show 'Unknown' instead of a literal {SZ} / {D}.
+    """
     try:
         s = int(season)
     except (TypeError, ValueError):
@@ -58,10 +76,22 @@ def channel_caption(series, season, episode, quality, language):
         lang = "Hindi"
     lang = lang.split(",")[0].strip().capitalize()
     series = (series or "Unknown").strip()
+    size_str = fmt_bytes(size_bytes) if size_bytes else "Unknown"
+    try:
+        duration_str = fmt_dur(duration) if duration else "Unknown"
+    except Exception:
+        duration_str = str(duration) if duration else "Unknown"
     return font(
         f"🎬 {series}\n"
-        f"🏝️ Season {s} • 📺 Episode {e}\n"
-        f"📊 {q} • 🌐 {lang} Dubbed"
+        f"╭━━━━━━━━━━━━━━━━━━━╮\n"
+        f"│ 🏝️ Season: {s}\n"
+        f"│ 📺 Episode: {e}\n"
+        f"│ 🌐 Language: {lang}\n"
+        f"│ 📊 Quality: {q}\n"
+        f"│ 📦 Size: {size_str}\n"
+        f"│ ⏱️ Duration: {duration_str}\n"
+        f"╰━━━━━━━━━━━━━━━━━━━╯\n"
+        f"🔰 JOIN CHANNEL : @OHK_SHIT"
     )
 
 
@@ -159,7 +189,14 @@ class ChannelUploadMixin:
         series = (anime_name or getattr(self.task, "series_name", "") or "").strip()
         rename_template = anime_rename(normalize_slug(series))
         fname = channel_filename(series, season, episode, quality, language, rename_template)
-        cap = channel_caption(series, season, episode, quality, language)
+        # Size/duration come from the actual file being uploaded, so the
+        # box caption never shows a literal {SZ} / {D}.
+        _video_path = meta_path if meta_path and os.path.exists(meta_path) else original_path
+        try:
+            _size_bytes = os.path.getsize(_video_path) if _video_path and os.path.exists(_video_path) else None
+        except Exception:
+            _size_bytes = None
+        cap = channel_caption(series, season, episode, quality, language, size_bytes=_size_bytes, duration=dur)
 
         # Per-anime thumbnail (set with /set_thumb) arrives as `thumb`.
         use_thumb = thumb
