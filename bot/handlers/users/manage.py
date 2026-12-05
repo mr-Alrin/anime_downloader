@@ -59,7 +59,7 @@ async def cmd_website(c, m):
 📺 **No Monitored Anime**
 
 Set one with `/set URL`
-Supported: toono.app, rareanimes.app, animedubhindi.me
+Supported: toono.app, rareanimes.buzz, animedubhindi.me
 """))
 
     text = """📺 **YOUR MONITORED ANIME**

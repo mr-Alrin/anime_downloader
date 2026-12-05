@@ -245,10 +245,29 @@ class RareAnimesFinder:
             soup = await fetch_soup(url, headers=self.headers, timeout=15)
             if soup is None:
                 print("❌ Connection error: empty response")
-            return soup
+            else:
+                return soup
         except Exception as e:
             print(f"❌ Connection error: {e}")
-            return None
+        # Fallback (5 Dec 2026): plain aiohttp requests get a Cloudflare
+        # 403 ("Your request was blocked") from the VPS datacenter IP,
+        # while a browser loads the site fine. curl_cffi with a Chrome
+        # TLS fingerprint (same trick as AnimeSalt) is tried next.
+        try:
+            import asyncio as _asyncio
+            from curl_cffi import requests as _crequests
+            from bs4 import BeautifulSoup as _BS
+            def _get():
+                r = _crequests.get(url, headers=self.headers, timeout=20,
+                                   impersonate="chrome", allow_redirects=True)
+                return r.status_code, r.text
+            status, text = await _asyncio.to_thread(_get)
+            print(f"   🔄 RareAnimes curl_cffi: HTTP {status}")
+            if status == 200 and text:
+                return _BS(text, "html.parser")
+        except Exception as e:
+            print(f"❌ RareAnimes curl_cffi fallback error: {e}")
+        return None
 
     async def get_info(self, url):
         try:

@@ -1,5 +1,12 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (RareAnimes domain moved, not down)
+
+- **Correction: RareAnimes is NOT down — it moved domain.** The old `rareanimes.app` no longer serves the site (it redirects to `www.rareanimes.buzz`, season pages live on `rareanimes.foo`); the old `raretoonsindia.me` domain serves gambling spam. Verified live 5 Dec 2026: `rareanimes.buzz/naruto-shippuden/` lists Seasons 1–22, 500+ episodes, 1080p/720p/480p, and the Season 10 page (`rareanimes.foo/hindi/naruto-shippuden-season-10-...`) lists Episodes 01–25 with Hindi WatchMultiQuality links.
+- `RAREANIMES_BASE` is now `https://www.rareanimes.buzz`, `config.py` patterns add `rareanimes.buzz` / `rareanimes.foo`, and the fallback in `tasks.py` uses the new base. Help texts now say `rareanimes.buzz`.
+- **Cloudflare:** plain requests from a VPS datacenter IP get a 403 ("Your request was blocked") from the new domain, while a browser loads it fine. `RareAnimesFinder.get_soup()` now falls back to `curl_cffi` with a Chrome TLS fingerprint (same trick as AnimeSalt) when aiohttp returns nothing.
+- **Batch range note:** RareAnimes lists episodes per season (Season 10 = Ep 01–25), NOT absolute numbers. For absolute Ep 215–221 use Season 10 Ep 19–25, e.g. `/batch https://www.rareanimes.foo/hindi/naruto-shippuden-season-10-episodes-hindi-dubbed-download-hd/ S10 Ep 19-25` (max 10 per batch).
+
 ## Fixed — 5 Dec 2026 (channel routing + caption, VPS)
 
 - **AnimeSalt / monitor episodes went to DM instead of the channel:** the channel was looked up only from the downloaded filename, and finder titles like `Naruto Shippūden — Hindi Watch/Download` never slug-matched the name the channel was set with (`Naruto Shippuden`). `normalize_slug()` now folds diacritics (ū → u), `resolve_anime_channel()` strips suffixes (`hindi-watch-download`, `hindi-dubbed`, …) and falls back to the first two tokens, and `uploader.py` now tries `task.series_name` FIRST, then the filename. AnimeSalt direct-link tasks in `urls.py` also carry `anime_channel_id` / `channel_only` on the task itself, so the reply now shows whether it will go to the channel or DM.

@@ -31,7 +31,7 @@ async def cmd_batch(c, m):
 <code>/batch URL S01 Ep 1-5</code> or <code>/batch URL 1-5</code>
 
 🎌 Toono: <code>/batch https://toono.app/series/anime S01 Ep 1-10</code>
-🎭 RareAnimes: <code>/batch https://rareanimes.app/anime-name/ 3-8</code>
+🎭 RareAnimes: <code>/batch https://rareanimes.buzz/anime-name/ 3-8</code>
 🎬 AnimeDubHindi: <code>/batch https://animedubhindi.me/anime/ Ep 1-5</code>
 
 <blockquote>Max {MAX_BATCH} episodes per batch.</blockquote>
@@ -58,7 +58,7 @@ async def cmd_batch(c, m):
             return await m.reply(font(f"""
 ❌ **Unsupported Website**
 
-Supported: toono.app, rareanimes.app, animedubhindi.me
+Supported: toono.app, rareanimes.buzz, animedubhindi.me
 """))
 
 

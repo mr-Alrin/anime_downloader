@@ -35,7 +35,7 @@ async def cmd_set(c, m):
         return await m.reply(font(f"""
 ❌ **Unsupported Website**
 
-Supported: toono.app, rareanimes.app, animedubhindi.me
+Supported: toono.app, rareanimes.buzz, animedubhindi.me
 """))
 
     update_cooldown(uid)

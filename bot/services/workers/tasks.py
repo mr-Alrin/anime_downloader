@@ -80,10 +80,10 @@ async def _notify_owner_toono_error(task, reason):
 async def _try_rareanimes_fallback(task, st):
     """Try the same episode on RareAnimes. Returns files (maybe []).
 
-    RareAnimes is currently unresolvable from this environment
-    (rareanimes.app closes the connection; raretoonsindia.me now serves
-    gambling spam), so this normally returns [] and the chain moves on
-    to AnimeSalt. It is attempted honestly, never faked.
+    Domain moved 5 Dec 2026: rareanimes.app no longer serves the site;
+    it is now www.rareanimes.buzz (season pages on rareanimes.foo).
+    The old raretoonsindia.me domain serves gambling spam. It is
+    attempted honestly, never faked.
     """
     print("   🎭 Toono failed — trying RareAnimes fallback...")
     try:
@@ -93,7 +93,7 @@ async def _try_rareanimes_fallback(task, st):
         slug = series_slug_from_toono_url(getattr(task, "url", "") or "")
         if not slug:
             return []
-        url = f"https://rareanimes.app/{slug}/"
+        url = f"https://www.rareanimes.buzz/{slug}/"
         finder = RareAnimesFinder(st)
         _title, _season, _latest, eps = await finder.get_info(url)
         if not eps:
@@ -337,7 +337,7 @@ async def process_task(task, st):
 ❌ **Unsupported Website**
 
 🔗 URL: {task.url[:49]}...
-Supported: toono.in, rareanimes.app, animedubhindi.me, gdflix.dev
+Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 """))
             task.status = "failed"
             return False

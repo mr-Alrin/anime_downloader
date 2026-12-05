@@ -488,7 +488,7 @@ class Downloader:
                             html = await resp.text()
 
 
-                        if "rareanimes.app" in current_url or "raretoonsindia" in current_url:
+                        if "rareanimes" in current_url or "raretoonsindia" in current_url:
                             print("   ⚠️ Wrong redirect!")
                             await asyncio.sleep(3)
                             continue
