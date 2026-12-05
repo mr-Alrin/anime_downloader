@@ -20,6 +20,7 @@ from bot.utils import (
     parse_filename, get_real_quality
 )
 from bot.utils.font import font
+from bot.utils.anime_settings import destination_display
 from bot.services.scrapers import (
     Downloader, Resolver, SmartCodedewResolver,
     GDFlixDownloader, AnimeDubHindiFinder
@@ -565,7 +566,7 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 
 {flist}
 
-💾 Total: {fmt_bytes(total)} • 👥 Sent to: {len(task.subscribers)} users{split_notice}
+💾 Total: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
 """
         else:
             ep = file_info.get('episode', task.episode)
@@ -576,10 +577,10 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 
 {flist}
 
-💾 Total: {fmt_bytes(total)} • 👥 Sent to: {len(task.subscribers)} users{split_notice}
+💾 Total: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
 """
 
-        await st.update(font(complete_msg), force=True)
+        await st.update(font(complete_msg), force=True, parse_mode=enums.ParseMode.HTML)
         task.status = "completed"
         task.upload_success = True
         return True

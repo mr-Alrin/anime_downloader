@@ -73,6 +73,7 @@ def _screen(heading, body):
 def _nav_kb(main_row=None, back=True, home=False, help_btn=False, close=True):
     # 5 Dec 2026, user asked: only Back + Close on these screens.
     # Home and Help removed (defaults off; callers can still opt in).
+    # 6 Dec 2026, user asked: Back + Close in a SINGLE row, not two.
     rows = []
     if main_row:
         rows.append(main_row)
@@ -81,15 +82,12 @@ def _nav_kb(main_row=None, back=True, home=False, help_btn=False, close=True):
         nav.append(default_btn(font("Back"), callback_data="anime_back"))
     if home:
         nav.append(primary_btn(font("Home"), callback_data="anime_home"))
+    if help_btn:
+        nav.append(primary_btn(font("Help"), callback_data="anime_help"))
+    if close:
+        nav.append(danger_btn(font("Close"), callback_data="anime_close"))
     if nav:
         rows.append(nav)
-    last = []
-    if help_btn:
-        last.append(primary_btn(font("Help"), callback_data="anime_help"))
-    if close:
-        last.append(danger_btn(font("Close"), callback_data="anime_close"))
-    if last:
-        rows.append(last)
     return kb(rows)
 
 

@@ -146,6 +146,34 @@ def _renames():
     return db["rename_rules"]
 
 
+def destination_display(task):
+    """'Sent to' line for completion messages (6 Dec 2026, user asked).
+
+    When the upload went to a set channel, show the channel NAME as a
+    clickable link (t.me/c/<id>) instead of '1 users'; otherwise show
+    the subscriber count as before.
+    """
+    ch_id = getattr(task, "anime_channel_id", None)
+    ch_name = getattr(task, "channel_name", None)
+    went_to_channel = bool(
+        getattr(task, "channel_uploaded", False)
+        or getattr(task, "channel_only", False)
+    )
+    if went_to_channel and ch_id:
+        if not ch_name:
+            ch = resolve_anime_channel(
+                getattr(task, "series_name", None),
+                getattr(task, "series_slug", None),
+            )
+            ch_name = ch.get("name") if ch else None
+        cid = str(ch_id)
+        if cid.startswith("-100"):
+            cid = cid[4:]
+        return f'<a href="https://t.me/c/{cid}">{ch_name or "Channel"}</a>'
+    n = len(getattr(task, "subscribers", []) or [])
+    return f"{n} user{'s' if n != 1 else ''}"
+
+
 def set_anime_channel(slug, channel_id, name, set_by=None):
     slug = normalize_slug(slug)
     _channels()[slug] = {

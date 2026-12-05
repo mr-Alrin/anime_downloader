@@ -7,9 +7,11 @@ import time
 import asyncio
 import traceback
 
+from pyrogram import enums
+
 from bot.database import Task
 from bot.utils import fmt_bytes, fmt_time, get_quality
-from bot.utils.anime_settings import anime_channel, normalize_slug
+from bot.utils.anime_settings import anime_channel, normalize_slug, destination_display
 from bot.utils.font import font
 from bot.services.workers.tasks import process_task
 
@@ -217,12 +219,12 @@ async def process_batch(task, episodes, st):
 ✅ **DELIVERED EPISODES**
 {success_lines}
 {failed_lines}
-👥 Sent to: {len(task.subscribers)} user(s) • ⏱️ {fmt_time(total_time)}
+👥 Sent to: {destination_display(task)} • ⏱️ {fmt_time(total_time)}
 """
         if len(results['success']) == len(episodes):
             summary += "\n🎊 **All episodes sent successfully!**"
 
-        await st.update(font(summary), force=True)
+        await st.update(font(summary), force=True, parse_mode=enums.ParseMode.HTML)
 
         return True
 

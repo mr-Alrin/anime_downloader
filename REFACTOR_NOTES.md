@@ -4,6 +4,12 @@
 
 - User asked (5 Dec 2026): the CHANNEL SET / error screens showed Back, Home, Help, Close — remove Home and Help, only Back + Close. `_nav_kb()` in `anime.py` now defaults `home=False, help_btn=False`; all 21 call sites use `_nav_kb()` with no args, so every such screen is now Back + Close only.
 
+## Fixed — 6 Dec 2026 (thumbnail disappearing + buttons 2 lines + SENT TO channel name)
+
+- **Thumbnail gayab:** two causes. (1) `upload_to_user()` deleted the thumb file after EVERY upload — including the persistent per-anime `/set_thumb` file — so the next episode had no thumb and fell back to a video frame that sometimes failed. Persistent thumbs are now never deleted; only temp `auto_`/`dl_` thumbs are removed. (2) `make_thumb()` only tried a frame at 5s; it now retries at 30s and 1s.
+- **Buttons 2 lines:** `_nav_kb()` put Back and Close in separate rows. All nav buttons (Back/Home/Help/Close, whichever are enabled) now go in a single row — with the current defaults that's one row: [Back] [Close].
+- **SENT TO showed '1 users':** completion messages now show the channel NAME as a clickable link (`t.me/c/<id>`) when the upload went to a set channel, via new `destination_display()` in `anime_settings.py` (used in `tasks.py` and `batch.py`); DM uploads still show the user count. `Status.update()` gained an optional `parse_mode` so the link renders.
+
 ## Fixed — 6 Dec 2026 (/set_channel accepted channels the bot was not admin in)
 
 - Big bug found by the user: `/set_channel` said "CHANNEL SET" even when the bot was never added to that channel as admin (Ranma channel), so uploads silently fell back to DM and nobody knew why. `cmd_set_channel()` now verifies FIRST with `get_chat_member(channel_id, bot_id)`: if the bot is not an administrator/owner it refuses with "Bot Is Not Admin", and if the bot is not in the channel at all (or the ID is wrong) it refuses with "Cannot Reach Channel". The channel is only saved after this check passes.

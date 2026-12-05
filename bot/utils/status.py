@@ -22,11 +22,11 @@ class Status:
             pass
         return self.msg
 
-    async def update(self, t, force=False):
+    async def update(self, t, force=False, parse_mode=None):
         now = time.time()
         if self.msg and (force or now - self.last_update >= PROGRESS_UPDATE_INTERVAL):
             try:
-                await self.msg.edit_text(font(t))
+                await self.msg.edit_text(font(t), parse_mode=parse_mode)
                 self.last_update = now
             except:
                 pass

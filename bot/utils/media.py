@@ -412,15 +412,19 @@ def video_info(p):
 
 
 def make_thumb(v, o):
-    try:
-        subprocess.run(
-            [FFMPEG_BIN, '-y', '-ss', '00:00:05', '-i', v, '-vframes', '1', '-vf', 'scale=320:-1', '-q:v', '2', o],
-            capture_output=True, timeout=30
-        )
-        if os.path.exists(o) and os.path.getsize(o) > 0:
-            return o
-    except Exception as e:
-        print(f"Thumbnail error: {e}")
+    # Try several timestamps: a frame at 5s can be black/missing on
+    # some files (then the post showed no thumbnail at all). 30s and
+    # 1s are fallbacks.
+    for ts in ('00:00:05', '00:00:30', '00:00:01'):
+        try:
+            subprocess.run(
+                [FFMPEG_BIN, '-y', '-ss', ts, '-i', v, '-vframes', '1', '-vf', 'scale=320:-1', '-q:v', '2', o],
+                capture_output=True, timeout=30
+            )
+            if os.path.exists(o) and os.path.getsize(o) > 0:
+                return o
+        except Exception as e:
+            print(f"Thumbnail error ({ts}): {e}")
     return None
 
 

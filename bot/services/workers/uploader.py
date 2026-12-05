@@ -373,7 +373,16 @@ class Uploader(ChannelUploadMixin):
                 if self.channel_total > 0 and self.channel_completed >= self.channel_total:
                     self.channel_done = True
 
-                if thumb and os.path.exists(thumb):
+                # Never delete the persistent per-anime thumbnail
+                # (/set_thumb file): the old code deleted it after the
+                # first upload, so later episodes had no thumb and the
+                # video-frame fallback sometimes failed too — thumbnail
+                # "gayab". Only temp thumbs (auto_/dl_ files) are removed.
+                _persistent_thumb = bool(
+                    thumb_id and os.path.isfile(thumb_id)
+                    and thumb and os.path.abspath(thumb) == os.path.abspath(thumb_id)
+                )
+                if thumb and os.path.exists(thumb) and not _persistent_thumb:
                     try:
                         os.remove(thumb)
                     except:
