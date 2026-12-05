@@ -8,6 +8,8 @@ import time
 import asyncio
 import traceback
 
+from pyrogram import enums
+
 from bot.bot_instance import bot
 from bot.config import MAX_FILE_SIZE, FILE_CLEANUP_TIME
 from bot.database import active_downloads
@@ -286,6 +288,7 @@ async def process_task(task, st):
                     await bot.send_video(
                         chat_id=task.chat_id, video=_cached["file_id"],
                         caption=_cap, supports_streaming=True,
+                        parse_mode=enums.ParseMode.HTML,
                     )
                     print(f"   🗄️ File-store hit: {_cached.get('key')} — sent from store, no download")
                     task.valid_files = ["__cached__"]

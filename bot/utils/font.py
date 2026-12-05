@@ -24,6 +24,7 @@ _PROTECTED = re.compile(
     r"|<code>.*?</code>"
     r"|https?://\S+"
     r"|<[^>]+>"
+    r"|@[A-Za-z0-9_]+"
     r"|(?<!\S)/[A-Za-z0-9_]+(?:@[A-Za-z0-9_]+)?)"
 )
 

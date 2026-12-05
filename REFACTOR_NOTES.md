@@ -1,5 +1,10 @@
 # Anime Auto Downloader v12.0 — Refactored
 
+## Fixed — 5 Dec 2026 (channel caption format + blue @ohk_shit)
+
+- Channel caption is now the user's format: `Episode :- 08` / `🗣 Language :- Hindi Dub` / `🟡 Quality :- 2160p [4k]` / divider / `powered by : @ohk_shit` (box format retired). 2160p gets a `[4k]` label; episode is zero-padded to 2 digits.
+- `@ohk_shit` is now blue/clickable: the problem was `font()` (Gearscript) converting `@ohk_shit` into small-caps unicode, which Telegram does not link. `font()` now protects `@mentions` from conversion (same as URLs / HTML tags / commands), and the channel send uses `parse_mode=HTML` so `<b>powered by</b>` is actually bold. Same parse_mode added to the file-store DM send in `tasks.py`.
+
 ## Fixed — 5 Dec 2026 (batch -> set channel + file-store)
 
 - **Batch -> set channel, guaranteed:** `/batch` was not reliably sending to the set channel. Causes found: (1) `anime_settings.py` defined `anime_channel()` TWICE — the second (exact-slug-only) definition overwrote the first (fuzzy `resolve_anime_channel`), so long finder titles never matched; the duplicate is removed, `anime_channel()` is now the resolve-based one. (2) A batch task carried no channel info at all — upload depended on fuzzy name matching at upload time. Now `/batch` resolves the channel from the series title/slug when the batch is queued, sets `task.channel_only=True` + `task.anime_channel_id`, and `process_batch()` copies both to every episode task; the queued message now shows the destination channel (or "Not set — will go to DM"). The uploader already used `anime_channel_id` as a fallback when name lookup fails.

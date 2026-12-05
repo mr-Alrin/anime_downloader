@@ -3,6 +3,7 @@ import os
 import re
 import traceback
 
+from pyrogram import enums
 from pyrogram.errors import FloodWait
 
 from bot.utils.anime_settings import anime_rename, apply_rename_template, normalize_slug
@@ -45,22 +46,20 @@ def channel_filename(series, season, episode, quality, language, rename_template
 
 
 def channel_caption(series, season, episode, quality, language, size_bytes=None, duration=None):
-    """Channel caption — box format with real values, never raw {placeholders}.
+    """Channel caption — user's format (5 Dec 2026):
 
-    Format (5 Dec 2026, user's custom-caption layout, values filled):
-        🎬 Naruto Shippuden
-        ╭━━━━━━━━━━━━━━━━━━━╮
-        │ 🏝️ Season: 10
-        │ 📺 Episode: 215
-        │ 🌐 Language: Hindi
-        │ 📊 Quality: 720p
-        │ 📦 Size: 227.7 MB
-        │ ⏱️ Duration: 23:12
-        ╰━━━━━━━━━━━━━━━━━━━╯
-        🔰 JOIN CHANNEL : @OHK_SHIT
+        Episode :- 08
+        🗣 Language :- Hindi Dub
+        🟡 Quality :- 2160p [4k]
+        ━━━━━━━━━━━━━━━━━━━━━━━━
+        powered by : @ohk_shit
 
-    The old 3-line caption is gone. Size/duration are optional — when
-    unknown they show 'Unknown' instead of a literal {SZ} / {D}.
+    `@ohk_shit` must stay plain ASCII so Telegram renders it as a blue
+    clickable mention — `font()` now protects @mentions from Gearscript
+    conversion, and the caption is sent with parse_mode=HTML so
+    <b>powered by</b> is actually bold. Size/duration are NOT in this
+    format (the user dropped them); they are still shown in the video
+    filename and in the batch/DM summary.
     """
     try:
         s = int(season)
@@ -71,27 +70,20 @@ def channel_caption(series, season, episode, quality, language, size_bytes=None,
     except (TypeError, ValueError):
         e = episode
     q = _norm_quality(quality) or "720p"
+    q_label = f"{q} [4k]" if q == "2160p" else q
     lang = (language or "Hindi").strip() or "Hindi"
     if lang.lower() in ("unknown", "detecting...", "detecting"):
         lang = "Hindi"
     lang = lang.split(",")[0].strip().capitalize()
-    series = (series or "Unknown").strip()
-    size_str = fmt_bytes(size_bytes) if size_bytes else "Unknown"
-    try:
-        duration_str = fmt_dur(duration) if duration else "Unknown"
-    except Exception:
-        duration_str = str(duration) if duration else "Unknown"
+    if not lang.lower().endswith("dub"):
+        lang = f"{lang} Dub"
+    ep_str = f"{e:02d}" if isinstance(e, int) else str(e)
     return font(
-        f"🎬 {series}\n"
-        f"╭━━━━━━━━━━━━━━━━━━━╮\n"
-        f"│ 🏝️ Season: {s}\n"
-        f"│ 📺 Episode: {e}\n"
-        f"│ 🌐 Language: {lang}\n"
-        f"│ 📊 Quality: {q}\n"
-        f"│ 📦 Size: {size_str}\n"
-        f"│ ⏱️ Duration: {duration_str}\n"
-        f"╰━━━━━━━━━━━━━━━━━━━╯\n"
-        f"🔰 JOIN CHANNEL : @OHK_SHIT"
+        f"Episode :- {ep_str}\n"
+        f"🗣 Language :- {lang}\n"
+        f"🟡 Quality :- {q_label}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<b>powered by</b> : @ohk_shit"
     )
 
 
@@ -223,6 +215,7 @@ class ChannelUploadMixin:
                     height=h,
                     thumb=use_thumb,
                     supports_streaming=True,
+                    parse_mode=enums.ParseMode.HTML,
                 )
                 print(f"   ✅ Channel upload success: {fname}")
                 # File-store (5 Dec 2026): save this channel message's
