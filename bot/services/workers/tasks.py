@@ -188,7 +188,7 @@ async def _try_toono_fallback(task, st):
             return []
         f = Finder(st)
         _title, _last_season, _latest, all_eps = await f.get_info(
-            f"https://toono.in/series/{slug}"
+            f"https://toono.app/series/{slug}"
         )
         if not all_eps:
             print("   ❌ Toono fallback: no episodes found")
