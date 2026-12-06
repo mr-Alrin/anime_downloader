@@ -80,6 +80,7 @@ async def main():
         await client.set_bot_commands([
             _types.BotCommand("start", _font("Start the bot")),
             _types.BotCommand("anime", _font("Search anime by name")),
+            _types.BotCommand("links", _font("Find anime links on all sites")),
             _types.BotCommand("batch", _font("Batch download episodes")),
             _types.BotCommand("set", _font("Monitor an anime")),
             _types.BotCommand("set_channel", _font("Set channel for an anime")),
@@ -105,6 +106,7 @@ async def main():
             _types.BotCommand("unfree", _font("Close bot to premium only")),
             _types.BotCommand("pm", _font("Give premium to a user")),
             _types.BotCommand("pm_remov", _font("Remove premium from a user")),
+            _types.BotCommand("repm", _font("Remove premium from a user")),
             _types.BotCommand("pmlist", _font("List premium users")),
             _types.BotCommand("admin", _font("Admin panel")),
             _types.BotCommand("radmin", _font("Remove an admin")),

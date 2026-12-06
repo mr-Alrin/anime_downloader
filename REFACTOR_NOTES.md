@@ -651,3 +651,68 @@ ContinuePropagation continues; anything else breaks). 10 checks, 0 failed:
   `bot/handlers/users/input.py`, `REFACTOR_NOTES.md`. NOT pushed — user
   runs `git pull` + restart on the VPS. After pull+restart, typing "18-21"
   in the /anime flow must reach the delivery-choice prompt.
+
+## /links + full menu (6 Dec 2026, user asked)
+
+### /links <anime name>
+New handler `bot/handlers/users/links.py` (`cmd_links`,
+`filters.command("links")`). Same guards as /anime: banned check,
+`premium_check`, cooldown, DM-only. Fuzzy search via
+`search_anime()` (same 0.45 threshold); best candidate's slug builds
+the three links with the existing helpers `toono_series_url`,
+`animesalt_series_url`, `rareanimes_series_url` — no URL pattern was
+invented. Toono's link is already verified (it came from Toono's own
+search results); AnimeSalt and RareAnimes get a light existence check
+(quick GET via `fetch_soup`) and a site whose page does not load is
+named plainly with its link omitted. The reply (photo screen,
+BOLD Gearscript heading + blockquote, single-row [Back][Close] via
+`anime_back`/`anime_close` callbacks — no new callback handler; Back
+with no anime session just goes home) shows the title, the three
+links, and a "How to use" section: a `/batch` example built from the
+matched anime's REAL Toono link and its REAL latest season/episode
+(from `get_series_episodes`, e.g.
+`/batch https://toono.app/series/naruto-shippuden S10 Ep 221`;
+falls back to a `S1 Ep 1-3` format sample if the lookup fails), plus
+the two numbering rules in one line each (Toono uses full episode
+numbers; RareAnimes uses season episode numbers). `/links` alone
+replies with the usage + example `/links naruto shippuden`; no match
+replies "Nothing Found" and suggests checking the spelling.
+
+### Wiring (all of it — a missed step is exactly how /log broke)
+- `bot/handlers/__init__.py`: imports `links`.
+- `main.py`: menu +`links` ("Find anime links on all sites").
+- `bot/utils/commands.py`: `ALL_COMMANDS` +`links` (sorted position).
+  Without this the three text handlers would swallow /links.
+- `bot/utils/help_text.py`: `/links NAME` line in HELP_USER.
+
+### Full menu (same change, user asked: put ALL commands in the menu)
+Audit of every `filters.command` in the codebase: 44 single-string
+handlers + `filters.command(["repm", "pm_remov"])` = 46 real command
+names; the menu had 45 (only `repm` was missing). Added `repm` as
+its own menu entry ("Remove premium from a user", same meaning as
+pm_remov). Final menu: 47 entries (45 + links + repm), exactly equal
+to the real handler commands. `validate` is deliberately NOT in the
+menu: there is NO handler for it anywhere — it only exists in
+ALL_COMMANDS as a guard so a stray /validate does not fall into the
+text handlers. A menu entry for it would do nothing when tapped.
+ALL_COMMANDS is now 48 entries (47 menu + validate).
+
+### Verified (test /tmp/test_links.py, real kurigram 2.2.28 filter
+machinery in /tmp/pyro_venv2 — the VPS runtime; semantics verified
+equivalent to stock Pyrogram 2.0.106 earlier). 32 checks, 0 failed:
+- Real text filter does NOT match "/links naruto", "/links",
+  "/repm 123", "/log", "/help"; DOES match plain text and URLs.
+- Menu count 47, no duplicates; menu == handler commands exactly;
+  ALL_COMMANDS == menu + {"validate"} (48); "links" in both.
+- Real `cmd_links` with mocked search: reply contains all three site
+  links, the /batch example with the real Toono link + real S10 Ep 221,
+  both numbering rules, and a single [Back][Close] nav row.
+- No-name reply shows the `/links naruto shippuden` example;
+  no-result reply says "Nothing Found".
+- Site whose page check fails is named plainly and its link omitted.
+- `py_compile` OK on all changed files. Files: new
+  `bot/handlers/users/links.py`; changed `bot/handlers/__init__.py`,
+  `main.py`, `bot/utils/commands.py`, `bot/utils/help_text.py`,
+  `REFACTOR_NOTES.md`. NOT pushed — user runs `git pull` + restart
+  on the VPS. After pull+restart, `/links naruto shippuden` must
+  reply with the three site links plus the format example.

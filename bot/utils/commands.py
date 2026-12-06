@@ -7,11 +7,11 @@ their `~filters.command(...)` exclusion list never reaches its own handler.
 That is exactly how /log, /help and /pm_remov were silently eaten.
 
 ALL_COMMANDS is the union of:
-- every command in main.py's set_bot_commands menu (45), and
-- every name that ever appeared in the old hardcoded exclusion lists,
-  including 'repm' (alias of /pm_remov) and 'validate' (kept even though no
-  handler for it was found — a stray /validate must not fall into the
-  free-text handlers either).
+- every command in main.py's set_bot_commands menu (47), and
+- 'validate' (kept even though no handler for it was found — a stray
+  /validate must not fall into the free-text handlers either).
+'repm' is a real handler command (alias of /pm_remov) and is in the
+menu too, so it is counted in the 47, not listed separately here.
 
 Keep this list in sync with main.py when a command is added or removed.
 """
@@ -36,6 +36,7 @@ ALL_COMMANDS = [
     "help",
     "l0",
     "list",
+    "links",
     "log",
     "npcleanup",
     "pm",

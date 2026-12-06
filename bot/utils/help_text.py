@@ -51,6 +51,7 @@ HELP_USER = """
 
 🔍 **Find & Follow Anime**
 • /anime NAME - Look up an anime by its name
+• /links NAME - Find an anime's links on all sites
 • /set URL - Keep an eye on an anime
 • /batch URL S01 Ep 1-7 - Grab a bunch of episodes at once
 • /list - See everything you're following
