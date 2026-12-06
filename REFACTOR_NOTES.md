@@ -815,3 +815,39 @@ Fix — codec check + transcode before upload:
   on the VPS. After pull+restart, Overgeared E11's missing qualities
   should top up automatically in the channel within the next monitor
   cycles, and newly uploaded episodes should play on Telegram Web.
+
+## /links examples fix (6 Dec 2026, user reported with screenshots)
+
+- Bug: `/links overgeared` showed `/batch https://toono.app/series/overgeared
+  S1 Ep 11` — a single episode. /batch's parser needs two numbers and a
+  dash (`(?:[Ee]p\s*)?(\d+)\s*(?:-|to)\s*(\d+)`), so a user copy-pasting
+  the example got "That episode range is not right". Also only Toono had
+  an example.
+- Fix (`bot/handlers/users/links.py` only): the "How to use" section now
+  shows one example per site, all built from real lookups:
+  - Toono: `/batch <url> S{season:02d} Ep {range}` — zero-padded season,
+    range from `_batch_range(latest)`: `1-{latest}` when latest <=
+    MAX_BATCH (imported from `bot.config`, same source as batch.py —
+    never hardcoded), else the last 5 episodes. Overgeared (S1, latest
+    11) now shows `S01 Ep 7-11`.
+  - RareAnimes: `/batch <url> {range}` with season episode numbers and
+    no season prefix (mirrors /batch's own help format), same range
+    rule; only shown when the RareAnimes link was verified, else the
+    fallback `/batch <url> 1-5`.
+  - AnimeSalt: /batch does NOT support it, so no /batch line — instead
+    the latest episode's real URL from
+    `get_series_episodes("animesalt", ...)` ("send the episode link
+    directly, e.g. ..."); if that lookup fails, a plain note saying to
+    open the link, open an episode and send its link, and that /batch
+    does not work for AnimeSalt.
+  - Fallback example fixed to `S01 Ep 1-3`. Numbering-rule lines kept.
+- Verified: `/tmp/test_links_examples.py` — 26 checks, 0 failed
+  (Overgeared all-sites case, both examples parsed with batch.py's REAL
+  regexes extracted from its source, range <= MAX_BATCH, small-number
+  1-latest branch, all three fallbacks, no single-episode format
+  anywhere). `/tmp/test_links.py` updated for the new example text
+  (site-aware mock, Toono S10 Ep 217-221, RareAnimes 21-25, AnimeSalt
+  episode URL) — 37 checks, 0 failed. `py_compile` OK. NOT pushed —
+  user runs `git pull` + restart on the VPS. After pull+restart,
+  `/links overgeared` must show the three examples and copy-pasting
+  the Toono one must start the batch.
