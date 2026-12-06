@@ -20,6 +20,7 @@ from bot.utils import (
     parse_filename, get_real_quality
 )
 from bot.utils.font import font
+from bot.utils.status import Status
 from bot.utils.anime_settings import destination_display
 from bot.services.scrapers import (
     Downloader, Resolver, SmartCodedewResolver,
@@ -226,12 +227,75 @@ async def _try_toono_fallback(task, st):
         return []
 
 
+class _ChannelMirror:
+    """Mirror DM progress into the destination channel (6 Dec 2026).
+
+    User asked: while an episode is being processed for a set channel,
+    the progress must be visible IN that channel, not only in DM. One
+    transient message per episode task, created lazily on the first
+    update, deleted on success (the posted videos are the record), left
+    as a one-line failed note on failure. Every channel call is guarded
+    — a channel hiccup can never break the upload. DM behaviour is
+    unchanged: send() is DM-only and the batch summary never passes
+    through this wrapper.
+    """
+
+    def __init__(self, c, dm_status, channel_id):
+        self._c = c
+        self._dm = dm_status
+        self._ch_id = channel_id
+        self._ch = None
+
+    async def create(self, t):
+        await self._dm.create(t)
+        return self._dm.msg
+
+    async def update(self, t, force=False, parse_mode=None):
+        await self._dm.update(t, force=force, parse_mode=parse_mode)
+        try:
+            if self._ch is None:
+                self._ch = Status(self._c, self._ch_id)
+                await self._ch.create(t)
+            else:
+                await self._ch.update(t, force=force, parse_mode=parse_mode)
+        except Exception:
+            pass
+
+    async def send(self, t):
+        return await self._dm.send(t)
+
+    async def finish(self, ok):
+        if self._ch is None or not self._ch.msg:
+            return
+        try:
+            if ok:
+                await self._ch.msg.delete()
+            else:
+                await self._ch.update(
+                    font("❌ **Failed** — check DM for details."), force=True
+                )
+        except Exception:
+            pass
+
+
 async def process_task(task, st):
     global active_downloads
 
+    _ch_mirror = None
     try:
         task.status = "downloading"
         active_downloads[task.task_id] = task
+
+        # Channel progress mirror: when this episode goes to a set
+        # channel, show the same progress there. Lazy — no channel
+        # message is created unless an update happens (file-store cache
+        # hits return before any update, so nothing flashes).
+        if getattr(task, "channel_only", False) and getattr(task, "anime_channel_id", None):
+            try:
+                _ch_mirror = _ChannelMirror(bot, st, int(task.anime_channel_id))
+                st = _ch_mirror
+            except Exception:
+                _ch_mirror = None
 
         def is_cancelled():
             return task.cancelled
@@ -597,6 +661,12 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
         return False
 
     finally:
+        if _ch_mirror is not None:
+            try:
+                await _ch_mirror.finish(task.status == "completed")
+            except Exception:
+                pass
+
         if task.task_id in active_downloads:
             del active_downloads[task.task_id]
 

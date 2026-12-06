@@ -5,7 +5,7 @@ import shutil
 import sys
 import time
 
-from pyrogram import filters
+from pyrogram import enums, filters
 
 from bot.bot_instance import bot
 from bot.config import (
@@ -46,6 +46,40 @@ async def cmd_backup(c, m):
     except Exception as e:
         await msg.edit(font(f"❌ **Error:** {str(e)[:100]}"))
 
+
+
+
+
+@bot.on_message(filters.command("log"))
+async def cmd_log(c, m):
+    # 6 Dec 2026, user asked: /log shows recent bot logs (owner/admin only).
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("❌ Admin only"))
+
+    import html as _html
+
+    log_path = os.path.join(BASE_DIR, "bot.log")
+    try:
+        if not os.path.isfile(log_path) or os.path.getsize(log_path) == 0:
+            return await m.reply(font("📋 **Bot Log**\n\nNo log yet."))
+        # Read only the tail — the log file can be large.
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 65536), os.SEEK_SET)
+            chunk = f.read().decode("utf-8", errors="replace")
+        lines = chunk.splitlines()[-25:]
+        text = "\n".join(lines).strip()
+        if not text:
+            return await m.reply(font("📋 **Bot Log**\n\nNo log yet."))
+        if len(text) > 3500:
+            text = text[-3500:]
+        await m.reply(
+            f"<b>{font('Bot Log')}</b>\n\n<code>{_html.escape(text)}</code>",
+            parse_mode=enums.ParseMode.HTML,
+        )
+    except Exception as e:
+        await m.reply(font(f"❌ **Error:** {str(e)[:100]}"))
 
 
 

@@ -118,6 +118,7 @@ async def main():
             _types.BotCommand("cleanupspace", _font("Clean download space")),
             _types.BotCommand("broadcast", _font("Broadcast a message")),
             _types.BotCommand("backup", _font("Backup the database")),
+            _types.BotCommand("log", _font("Recent bot logs")),
             _types.BotCommand("restore", _font("Restore the database")),
             _types.BotCommand("update", _font("Update bot from GitHub")),
             _types.BotCommand("domain", _font("Change site domains")),

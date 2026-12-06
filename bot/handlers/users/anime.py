@@ -9,9 +9,9 @@
 /set_rename <anime name>       — wait for a rename template, save it.
 
 Every screen: rotating anime photo + BOLD Gearscript heading +
-<blockquote> body + buttons (Back DEFAULT, Home PRIMARY, Help PRIMARY,
-Close DANGER). All text through font() (Gearscript). Messages are short:
-one heading, one blockquote, buttons.
+<blockquote> body + nav buttons (Back DEFAULT + Close DANGER in ONE row;
+Home/Help removed 5-6 Dec 2026, user asked). All text through font()
+(Gearscript). Messages are short: one heading, one blockquote, buttons.
 """
 
 import os
@@ -68,6 +68,18 @@ user_waiting_rename_template = {}
 def _screen(heading, body):
     """BOLD Gearscript heading + blockquote body (HTML)."""
     return f"<b>{heading}</b>\n\n<blockquote>{body}</blockquote>"
+
+
+def _nav_row():
+    """The single nav row for /anime flow screens (6 Dec 2026, user asked).
+
+    Back + Close in ONE row. Home/Help are NOT here — every inline nav
+    block in this file must use this helper, never hand-build two rows.
+    """
+    return [
+        default_btn(font("Back"), callback_data="anime_back"),
+        danger_btn(font("Close"), callback_data="anime_close"),
+    ]
 
 
 def _nav_kb(main_row=None, back=True, home=False, help_btn=False, close=True):
@@ -158,14 +170,7 @@ async def _ask_season(c, chat_id, uid):
             primary_btn(font(f"Season {s}"), callback_data=f"anime_season:{s}")
             for s in seasons[i:i + 3]
         ])
-    rows.append([
-        default_btn(font("Back"), callback_data="anime_back"),
-        primary_btn(font("Home"), callback_data="anime_home"),
-    ])
-    rows.append([
-        primary_btn(font("Help"), callback_data="anime_help"),
-        danger_btn(font("Close"), callback_data="anime_close"),
-    ])
+    rows.append(_nav_row())
     await send_screen(c, chat_id, text, reply_markup=kb(rows))
 
 
@@ -200,14 +205,7 @@ async def _ask_episodes(c, chat_id, uid):
             primary_btn(font(label), callback_data=f"anime_eps:{a}-{b}")
             for label, a, b in quick[i:i + 2]
         ])
-    rows.append([
-        default_btn(font("Back"), callback_data="anime_back"),
-        primary_btn(font("Home"), callback_data="anime_home"),
-    ])
-    rows.append([
-        primary_btn(font("Help"), callback_data="anime_help"),
-        danger_btn(font("Close"), callback_data="anime_close"),
-    ])
+    rows.append(_nav_row())
     sent = await send_screen(c, chat_id, text, reply_markup=kb(rows))
     if sent is None:
         # send_screen already tried photo + text and both failed — the
@@ -393,12 +391,7 @@ async def cmd_anime(c, m):
         "Pick Anime",
         f"Found `{len(candidates)}` matches for `{query}`.\n\nPick one:",
     ))
-    await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [
-        [default_btn(font("Back"), callback_data="anime_back"),
-         primary_btn(font("Home"), callback_data="anime_home")],
-        [primary_btn(font("Help"), callback_data="anime_help"),
-         danger_btn(font("Close"), callback_data="anime_close")],
-    ]))
+    await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [_nav_row()]))
 
 
 @bot.on_message(filters.command("set_channel"))
@@ -530,12 +523,7 @@ async def cmd_set_monitor(c, m):
         "Pick Anime",
         f"Found `{len(candidates)}` matches for `{query}`.\n\nPick one to monitor:",
     ))
-    await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [
-        [default_btn(font("Back"), callback_data="anime_back"),
-         primary_btn(font("Home"), callback_data="anime_home")],
-        [primary_btn(font("Help"), callback_data="anime_help"),
-         danger_btn(font("Close"), callback_data="anime_close")],
-    ]))
+    await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [_nav_row()]))
 
 
 async def _pick_monitor_candidate(c, m, uid, idx):
@@ -691,12 +679,7 @@ async def anime_callback(c, q):
                 await send_screen(c, q.message.chat.id, font(_screen(
                     "Pick Anime",
                     f"Found `{len(cands)}` matches for `{sess.get('query', '')}`.\n\nPick one:",
-                )), reply_markup=kb(rows + [
-                    [default_btn(font("Back"), callback_data="anime_back"),
-                     primary_btn(font("Home"), callback_data="anime_home")],
-                    [primary_btn(font("Help"), callback_data="anime_help"),
-                     danger_btn(font("Close"), callback_data="anime_close")],
-                ]))
+                )), reply_markup=kb(rows + [_nav_row()]))
                 return
             anime_sessions.pop(uid, None)
             try:
