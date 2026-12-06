@@ -204,36 +204,37 @@ class Uploader(ChannelUploadMixin):
                 self.start = time.time()
                 self.last = 0
 
-                # Per-anime channel (set with /set_channel) overrides
-                # everything: uploads for this anime go to its channel
-                # and the DM is skipped. No global channel any more.
-                # BUG FIX (5 Dec 2026): the channel used to be looked up
-                # only from the downloaded filename. AnimeSalt / MEGA
-                # filenames (and finder titles like 'Naruto Shippūden —
-                # Hindi Watch/Download') do not slug-match the name the
-                # channel was set with ('Naruto Shippuden'), so the
-                # lookup returned None and the file went to DM instead.
-                # Now the task's series name is tried FIRST (it is the
-                # authoritative name), then the filename / anime name,
-                # with diacritic folding + suffix stripping in
-                # resolve_anime_channel().
+                # Delivery choice (6 Dec 2026): what the user picked.
+                # - 'dm': DM only — never touch the channel, even if
+                #   one is set for this anime.
+                # - 'both': DM + channel — DM upload runs (channel_only
+                #   False) but the channel list below is still filled.
+                # - 'channel' / None: old behaviour — a set channel
+                #   makes it channel-only.
+                mode = getattr(self.task, "delivery_mode", None)
                 anime_slug = normalize_slug(display_name) or normalize_slug(anime)
-                per_anime_channel = resolve_anime_channel(
-                    getattr(self.task, "series_slug", None),
-                    getattr(self.task, "series_name", None),
-                    display_name,
-                    anime,
-                    clean_file,
-                    user_id=self.task.user_id,
-                )
-                if per_anime_channel is None and getattr(self.task, 'anime_channel_id', None):
-                    per_anime_channel = {
-                        'id': self.task.anime_channel_id,
-                        'name': display_name,
-                    }
-                if per_anime_channel is None:
-                    per_anime_channel = anime_channel(anime_slug, user_id=self.task.user_id)
-                channel_only = getattr(self.task, 'channel_only', False) or bool(per_anime_channel)
+                if mode == "dm":
+                    per_anime_channel = None
+                else:
+                    per_anime_channel = resolve_anime_channel(
+                        getattr(self.task, "series_slug", None),
+                        getattr(self.task, "series_name", None),
+                        display_name,
+                        anime,
+                        clean_file,
+                        user_id=self.task.user_id,
+                    )
+                    if per_anime_channel is None and getattr(self.task, 'anime_channel_id', None):
+                        per_anime_channel = {
+                            'id': self.task.anime_channel_id,
+                            'name': display_name,
+                        }
+                    if per_anime_channel is None:
+                        per_anime_channel = anime_channel(anime_slug, user_id=self.task.user_id)
+                if mode in ("dm", "both"):
+                    channel_only = False
+                else:
+                    channel_only = getattr(self.task, 'channel_only', False) or bool(per_anime_channel)
                 if not hasattr(self.task, 'channel_uploaded'):
                     self.task.channel_uploaded = False
 

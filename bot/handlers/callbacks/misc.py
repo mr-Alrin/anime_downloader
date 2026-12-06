@@ -106,8 +106,8 @@ Hi **{name}**! 👋
 /list - See what you follow
 /help - See all commands
 
-👑 Developed by **Lula Coder**
-"""), reply_markup=keyboard)
+👑 Developed by <a href="https://t.me/dr_nginx">Lula Coder</a>
+"""), reply_markup=keyboard, parse_mode=enums.ParseMode.HTML)
 
         await q.answer()
 

@@ -340,7 +340,11 @@ async def process_task(task, st):
                     task.channel_uploaded = True
                     task.from_cache = True
                     task.status = "completed"
-                    return True
+                    # 'both' still needs its DM copy from the store —
+                    # fall through to the DM send below instead of
+                    # returning here. Any other mode is done already.
+                    if getattr(task, "delivery_mode", None) != "both":
+                        return True
                 try:
                     from bot.services.workers.channel_upload import channel_caption
                     _cap = channel_caption(

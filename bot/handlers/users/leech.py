@@ -16,8 +16,8 @@ from bot.utils.status import Status
 from bot.services.workers import Uploader, delayed_cleanup
 from bot.utils import (
     cooldown_check, detect_website, ensure_mp4_extension, fmt_bytes,
-    fmt_time, is_banned, is_zip_file, premium_check, progress_bar,
-    split_video, update_cooldown,
+    fmt_time, is_admin, is_banned, is_owner, is_zip_file, premium_check,
+    progress_bar, split_video, update_cooldown,
 )
 from bot.utils.font import font
 
@@ -32,6 +32,11 @@ async def cmd_leech(c, m):
 
     if is_banned(uid):
         return await m.reply(font("🚫 You can't use this bot"))
+
+    # Leech is NOT an anime command (6 Dec 2026, user asked): premium
+    # users may only use anime commands, so /l0 is owner/admin only.
+    if not is_owner(uid) and not is_admin(uid):
+        return await m.reply(font("Only the owner and admins can use this."))
 
     if not await premium_check(m):
         return

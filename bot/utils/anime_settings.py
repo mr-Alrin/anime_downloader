@@ -321,7 +321,10 @@ def destination_display(task):
         cid = str(ch_id)
         if cid.startswith("-100"):
             cid = cid[4:]
-        return f'<a href="https://t.me/c/{cid}">{ch_name or "Channel"}</a>'
+        link = f'<a href="https://t.me/c/{cid}">{ch_name or "Channel"}</a>'
+        if getattr(task, "delivery_mode", None) == "both":
+            return f"your DM and {link}"
+        return link
     n = len(getattr(task, "subscribers", []) or [])
     return f"{n} user{'s' if n != 1 else ''}"
 

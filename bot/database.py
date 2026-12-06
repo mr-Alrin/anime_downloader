@@ -108,6 +108,11 @@ class Task:
         self.channel_only = False
         self.anime_channel_id = None
         self.channel_name = None
+        # Delivery choice (6 Dec 2026): 'dm' | 'channel' | 'both', set
+        # when the user picks where to send it (/anime, direct link,
+        # /batch). None = old behaviour (monitor, leech, anything that
+        # never asks): channel_only + per-anime channel lookup decide.
+        self.delivery_mode = None
 
 
         self.batch_mode = False

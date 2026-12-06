@@ -473,3 +473,55 @@ token sets identical per file; all URLs and @handles identical; no
 `RJGamer07` string remains anywhere (excluding `restore.py`, unopened).
 26 files changed, ~1576 diff lines. NOT pushed — user runs `git pull` +
 restart on the VPS.
+
+### Delivery choice DM / Channel / Both + /l0 lock + Lula Coder link (6 Dec 2026, user asked)
+- **Delivery choice (Job 1):** when a user asks for an anime — /anime flow
+  (after picking episodes, quick-pick buttons AND typed ranges), a direct
+  anime link, or /batch — the bot now asks "Where Should I Send It?" with
+  three buttons [DM] [Channel] [Both] BEFORE starting the download.
+  Pending requests live in memory in `bot/utils/delivery_choice.py`
+  (`pending_deliveries`, token = 10 hex chars, 180s expiry, callback_data
+  `dl:<mode>:<token>`); the callback handler is
+  `bot/handlers/users/delivery.py` (`delivery_callback`).
+  - DM: file goes to the user's DM only, even if a channel is set
+    (uploader skips channel lookup entirely for `delivery_mode='dm'`).
+  - Channel: the REQUESTER's own set channel is resolved
+    (`resolve_anime_channel(..., user_id=uid)`) and the bot must still be
+    an admin there (`get_chat_member` check). No channel set -> "No channel
+    is set for this anime. Set one first with /set_channel." and nothing
+    starts. Not admin any more -> "The bot is not an admin in that
+    channel." and nothing starts.
+  - Both: `task.delivery_mode='both'` — DM upload runs, then the same file
+    is also posted to the channel (no re-download; file-store cache hits
+    also send the DM copy from the stored file_id). Channel upload failing
+    still fails the task as before, no silent DM fallback.
+  - /batch asks ONCE for the whole batch; the mode is copied to every
+    episode task in `process_batch`.
+  - Monitor is untouched — monitor tasks never ask, they auto-upload to
+    each subscriber's own set channel exactly as before
+    (`delivery_mode=None` = old behaviour everywhere).
+  - Direct links: only anime links (Toono, RareAnimes, AnimeSalt,
+    AnimeDubHindi) ask; generic file links (Swift, Codedew, GDFlix) queue
+    straight to DM as before. `_set_task_channel` was replaced by
+    `_set_task_series_slug` (slug only, no channel decision).
+  - `destination_display()` shows "your DM and <channel link>" for Both.
+- **Premium allowlist (Job 2):** `/l0` (leech) is the only non-anime user
+  command, so it is now owner/admin only (`is_owner`/`is_admin` guard in
+  `cmd_leech`, refusal "Only the owner and admins can use this."). All
+  other user commands are anime-related and stay open to premium users;
+  admin commands were already locked.
+- **Lula Coder link (Job 3):** `callbacks/misc.py` back_main screen now
+  shows `Developed by <a href="https://t.me/dr_nginx">Lula Coder</a>` and
+  the edit uses `parse_mode=HTML` so the link works (the `**` markers in
+  that text already rendered literally, so nothing else changed visually).
+- Verified: `py_compile` OK on all 13 touched files; isolated stdlib-only
+  test `/tmp/test_delivery_choice.py` — 21 passed, 0 failed (pending
+  store + expiry + wrong-user, channel resolution incl. no-channel and
+  not-admin, destination_display for dm/channel/both, Task default,
+  uploader dm/channel/both/legacy modes, /l0 refusal + owner/admin pass).
+  Files: new `bot/utils/delivery_choice.py`, `bot/handlers/users/delivery.py`;
+  changed `bot/handlers/users/anime.py`, `urls.py`, `batch.py`, `leech.py`,
+  `bot/handlers/callbacks/misc.py`, `bot/handlers/__init__.py`,
+  `bot/database.py`, `bot/services/workers/uploader.py`, `batch.py`,
+  `tasks.py`, `bot/utils/anime_settings.py`, `REFACTOR_NOTES.md`.
+  NOT pushed — user runs `git pull` + restart on the VPS.

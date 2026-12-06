@@ -6,7 +6,7 @@ from pyrogram import enums, filters
 
 from bot.bot_instance import bot
 from bot.config import MAX_BATCH, SUPPORTED_WEBSITES
-from bot.database import Task, add_to_queue
+from bot.database import Task
 from bot.services.scrapers import AnimeDubHindiFinder, Finder, RareAnimesFinder
 from bot.utils.status import Status
 from bot.utils import (
@@ -248,13 +248,6 @@ Available: {available_str or 'Unknown'}
         found_nums = [ep[0] for ep in download_eps]
         missing = [i for i in range(start_ep, end_ep + 1) if i not in found_nums]
 
-        missing_msg = ""
-        if missing:
-            if len(missing) <= 5:
-                missing_msg = f"\n**Not found:** Ep {', '.join(map(str, missing))}"
-            else:
-                missing_msg = f"\n**Not found:** {len(missing)} episodes"
-
 
         content_key = f"batch_{site_key}_{hash(url)}_{start_ep}_{end_ep}"
         task = Task(uid, m.chat.id, "batch", content_key, url)
@@ -265,35 +258,33 @@ Available: {available_str or 'Unknown'}
         # -> "naruto-shippuden". Falls back to the title in tasks.py.
         _m = re.search(r"/([a-z0-9]+(?:-[a-z0-9]+)*?)-season-\d+", url.lower())
         task.series_slug = _m.group(1) if _m else None
-        # Batch -> set channel, guaranteed (5 Dec 2026): if a channel is
-        # set for this anime, the batch goes there, not to DM. The
-        # channel id is carried on the task (and copied to each episode
-        # task in process_batch), so upload does not depend on fuzzy
-        # name matching at upload time.
-        from bot.utils.anime_settings import resolve_anime_channel
-        _ch = resolve_anime_channel(title, _m.group(1) if _m else None, user_id=uid) if title else None
-        if _ch:
-            task.channel_only = True
-            task.anime_channel_id = _ch["id"]
-            task.channel_name = _ch.get("name") or title
-        else:
-            task.channel_only = False
-
-
-        success, message = add_to_queue('batch', task, st, download_eps)
-
-        dest_line = f"Channel: {getattr(task, 'channel_name', title)} (`{task.anime_channel_id}`)" if getattr(task, 'channel_only', False) else "Channel: Not set — it will go to your DM"
-        await msg.edit(font(f"""
-**Your batch is in the queue.**
-
-{site_name}
-**{title}**
-Season {season_num} • Episodes {start_ep}-{end_ep}
-Found: {len(download_eps)} episodes{missing_msg}
-{dest_line}
-
-**{message}**
-"""))
+        # Delivery choice (6 Dec 2026): ask DM / Channel / Both ONCE
+        # for the whole batch, before queueing. The channel is decided
+        # when the user taps a button (see delivery.py).
+        from pyrogram import enums as _enums
+        from bot.utils.delivery_choice import (
+            choice_text, delivery_kb, new_pending,
+        )
+        token = new_pending(
+            uid, m.chat.id, "batch",
+            task=task, st=st, msg=msg, episodes=download_eps,
+            title=title, series_slug=task.series_slug,
+            season=season_num, start_ep=start_ep, end_ep=end_ep,
+        )
+        detail = (
+            f"Season `{season_num}` • Episodes `{start_ep} - {end_ep}`\n"
+            f"Found: `{len(download_eps)}` episode(s)"
+        )
+        if missing:
+            if len(missing) <= 5:
+                detail += f"\nNot available: `{', '.join(map(str, missing))}`"
+            else:
+                detail += f"\nNot available: `{len(missing)}` episodes"
+        await msg.edit(
+            choice_text(title, detail),
+            reply_markup=delivery_kb(token),
+            parse_mode=_enums.ParseMode.HTML,
+        )
 
     except Exception as e:
         print(f"Batch Error: {e}")

@@ -259,7 +259,13 @@ async def _pick_candidate(c, m, uid, idx):
 
 
 async def _queue_anime_download(c, m, uid):
-    """Season + episode range are set — queue the download(s)."""
+    """Season + episode range are set — ask where to send it first.
+
+    Delivery choice (6 Dec 2026, user asked): instead of queueing
+    straight away, the bot asks DM / Channel / Both. The request is
+    stored in the pending store and the download only starts when the
+    user taps one of the three buttons (see delivery.py).
+    """
     sess = anime_sessions.pop(uid, None)
     if not sess:
         return
@@ -284,42 +290,80 @@ async def _queue_anime_download(c, m, uid):
             f"I found no episodes `{start_ep} - {end_ep}` for `{title}` S`{season}`.",
         )), reply_markup=_nav_kb())
 
-    channel = anime_channel(slug, user_id=uid)
-    channel_only = bool(channel)
-    st = Status(c, m.chat.id)
+    from bot.utils.delivery_choice import choice_text, delivery_row, new_pending
+    token = new_pending(uid, m.chat.id, "anime",
+        title=title, slug=slug, season=season,
+        start_ep=start_ep, end_ep=end_ep, eps=download_eps,
+        missing=missing, site=sess.get("site") or "toono",
+        series_url=sess["series_url"],
+    )
+    ep_text = f"`{start_ep} - {end_ep}`" if len(download_eps) > 1 else f"`{start_ep}`"
+    detail = (
+        f"Season: `{season}` • Episodes: {ep_text}\n"
+        f"Found: `{len(download_eps)}` episode(s)"
+    )
+    if missing:
+        detail += f"\nNot available: `{', '.join(map(str, missing))}`"
+    await send_screen(
+        c, m.chat.id, choice_text(title, detail),
+        reply_markup=kb([delivery_row(token), _nav_row()]),
+    )
+
+
+async def _start_anime_download(c, chat_id, uid, pend, mode, channel):
+    """A delivery choice was tapped — queue the download with that mode.
+
+    mode: 'dm' | 'channel' | 'both'. channel is the resolved channel
+    dict for channel/both (already verified), None for dm.
+    """
+    title = pend["title"]
+    slug = pend["slug"]
+    season = pend["season"]
+    start_ep, end_ep = pend["start_ep"], pend["end_ep"]
+    download_eps = pend["eps"]
+    missing = pend.get("missing") or []
+    st = Status(c, chat_id)
     try:
         await st.create(font(f"Getting `{title}` S`{season}`..."))
         if len(download_eps) == 1:
             s, ep, url = download_eps[0]
-            task = Task(uid, m.chat.id, "episode", f"anime_{slug}_s{s}e{ep}", url)
+            task = Task(uid, chat_id, "episode", f"anime_{slug}_s{s}e{ep}", url)
             task.series_name = title
             task.season = s
             task.episode = ep
-            task.site_key = sess.get("site") or "toono"
+            task.site_key = pend.get("site") or "toono"
             task.anime_flow = True
-            task.channel_only = channel_only
+            # Delivery flags BEFORE queueing — a worker may pick the
+            # task up the moment it is in the queue.
+            task.delivery_mode = mode
             if channel:
+                task.channel_only = (mode == "channel")
                 task.anime_channel_id = channel["id"]
                 task.channel_name = channel.get("name") or title
+            else:
+                task.channel_only = False
             ok, msg = add_to_queue("single", task, st)
             ep_text = f"`{ep}`"
         else:
             content_key = f"anime_{slug}_s{season}_{start_ep}_{end_ep}"
-            task = Task(uid, m.chat.id, "batch", content_key, sess["series_url"])
+            task = Task(uid, chat_id, "batch", content_key, pend["series_url"])
             task.series_name = title
             task.season = season
-            task.site_key = sess.get("site") or "toono"
+            task.site_key = pend.get("site") or "toono"
             task.anime_flow = True
-            task.channel_only = channel_only
+            task.delivery_mode = mode
             if channel:
+                task.channel_only = (mode == "channel")
                 task.anime_channel_id = channel["id"]
                 task.channel_name = channel.get("name") or title
+            else:
+                task.channel_only = False
             ok, msg = add_to_queue("batch", task, st, download_eps)
             ep_text = f"`{start_ep} - {end_ep}`"
     except Exception as e:
         print(f"   ❌ Anime queue error: {e}")
         traceback.print_exc()
-        return await send_screen(c, m.chat.id, font(_screen(
+        return await send_screen(c, chat_id, font(_screen(
             "Something Went Wrong",
             f"I could not add `{title}` to the queue.\n\n`{str(e)[:80]}`",
         )), reply_markup=_nav_kb())
@@ -327,7 +371,12 @@ async def _queue_anime_download(c, m, uid):
     missing_msg = ""
     if missing:
         missing_msg = f"\n\nNot available: `{', '.join(map(str, missing))}`"
-    dest = f"Channel: `{channel['id']}`" if channel else "Your DM"
+    if mode == "dm":
+        dest = "Your DM"
+    elif mode == "channel":
+        dest = f"Channel: `{channel['id']}`"
+    else:
+        dest = f"Your DM and channel: `{channel['id']}`"
     text = font(_screen(
         "Added to Queue",
         f"Show: `{title}`\n"
@@ -336,7 +385,7 @@ async def _queue_anime_download(c, m, uid):
         f"Going to: {dest}\n\n"
         f"{msg}",
     ))
-    await send_screen(c, m.chat.id, text, reply_markup=_nav_kb())
+    await send_screen(c, chat_id, text, reply_markup=_nav_kb())
 
 
 @bot.on_message(filters.command("anime"))

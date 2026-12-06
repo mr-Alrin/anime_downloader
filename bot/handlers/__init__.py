@@ -18,3 +18,4 @@ from bot.handlers.admin import maintenance
 from bot.handlers.admin import restore
 from bot.handlers.admin import admins
 from bot.handlers.users import anime
+from bot.handlers.users import delivery

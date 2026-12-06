@@ -13,37 +13,50 @@ from bot.utils import (
     check_force_sub, clean_page_title, cooldown_check, detect_website,
     is_banned, premium_check, safe_request, update_cooldown,
 )
-from bot.utils.anime_settings import resolve_anime_channel
 from bot.utils.font import font
 import re
 
 
-def _set_task_channel(task, title, url="", user_id=None):
-    """Attach the set channel to a direct-link task (5 Dec 2026).
+def _set_task_series_slug(task, url=""):
+    """Series slug from a direct-link URL, for fallbacks + channel lookup.
 
-    Direct links (Toono etc.) used to create tasks with NO channel
-    info, so uploads fell back to DM even when a channel was set.
-    The URL slug is tried too: e.g. Toono's title is 'Ranma ½'
-    (slug 'ranma-1-2') but the channel was set as 'Ranma Half' —
-    the episode URL '.../episode/ranma-half-1x10/' carries the
-    matching slug 'ranma-half'. The channel is resolved for the
-    REQUESTER (task.user_id), never another user's channel.
-    Returns the channel dict or None.
+    E.g. Toono's title is 'Ranma ½' (slug 'ranma-1-2') but the episode
+    URL '.../episode/ranma-half-1x10/' carries the slug 'ranma-half'
+    the channel may have been set with. The channel itself is decided
+    later, at the delivery-choice step — this only fills in the slug.
     """
-    if user_id is None:
-        user_id = getattr(task, "user_id", None)
-    candidates = [t for t in [title] if t]
+    if getattr(task, "series_slug", None):
+        return
     if url:
         m = re.search(r"/(?:series|episode|movies?)/([a-z0-9]+(?:-[a-z0-9]+)*?)(?:-\d+x\d+)?/?(?:$|[?#])", url.lower())
         if m:
             task.series_slug = m.group(1)
-            candidates.append(m.group(1))
-    ch = resolve_anime_channel(*candidates, user_id=user_id) if candidates else None
-    if ch:
-        task.anime_channel_id = ch["id"]
-        task.channel_only = True
-        task.channel_name = ch.get("name") or title
-    return ch
+
+
+async def _ask_delivery(c, m, st, msg, task, detail=""):
+    """Ask DM / Channel / Both before queueing a direct-link task.
+
+    Delivery choice (6 Dec 2026, user asked): the built task is stored
+    in the pending store and only queued when the user taps one of the
+    three buttons (see delivery.py). Generic file links (Swift, Codedew,
+    GDFlix) never come here — they have no anime/channel, so they queue
+    straight to DM as before.
+    """
+    from pyrogram import enums as _enums
+    from bot.utils.delivery_choice import (
+        choice_text, delivery_kb, new_pending,
+    )
+    _set_task_series_slug(task, getattr(task, "url", "") or "")
+    token = new_pending(
+        m.from_user.id, m.chat.id, "url",
+        task=task, st=st, msg=msg,
+    )
+    title = getattr(task, "series_name", "") or "This anime"
+    await msg.edit(
+        choice_text(title, detail),
+        reply_markup=delivery_kb(token),
+        parse_mode=_enums.ParseMode.HTML,
+    )
 
 
 async def handle_url(c, m):
@@ -185,18 +198,12 @@ async def handle_url(c, m):
                 qualities = list(episodes[latest_ep].get('qualities', {}).keys())
             qual_str = ', '.join(qualities) if qualities else 'Auto-detect'
 
-            success, message = add_to_queue('single', task, st)
-
-            await msg.edit(font(f"""
-👽 **AnimeDubHindi**
-
-🎬 **{title}**
-🏝️ Season {season} • Newest Ep {latest_ep}
-📊 Qualities: {qual_str} • Episodes in all: {len(episodes)}
-
-📥 **{message}**
-"""))
-            return
+            # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+            return await _ask_delivery(
+                c, m, st, msg, task,
+                f"Season {season} • Newest Ep {latest_ep}\n"
+                f"Qualities: {qual_str} • Episodes in all: {len(episodes)}",
+            )
 
 
 
@@ -249,18 +256,12 @@ async def handle_url(c, m):
             task.season = season
             task.site_key = 'rareanimes'
 
-            success, message = add_to_queue('single', task, st)
-
-            await msg.edit(font(f"""
-🎭 **RareAnimes**
-
-🎬 **{title}**
-🏝️ Season {season} • Episode {latest_ep}
-📊 Episodes in all: {len(eps)}
-
-📥 **{message}**
-"""))
-            return
+            # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+            return await _ask_delivery(
+                c, m, st, msg, task,
+                f"Season {season} • Episode {latest_ep}\n"
+                f"Episodes in all: {len(eps)}",
+            )
 
 
 
@@ -279,26 +280,12 @@ async def handle_url(c, m):
                 task.season = season
                 task.episode = episode
                 task.site_key = 'animesalt'
-                # Channel routing fix (5 Dec 2026): carry the per-anime
-                # channel on the task itself. The uploader used to look
-                # the channel up only from the downloaded (MEGA) filename,
-                # which does not slug-match 'Naruto Shippuden', so these
-                # episodes went to DM even though a channel was set.
-                _ch = resolve_anime_channel(series_name, user_id=uid)
-                if _ch:
-                    task.anime_channel_id = _ch["id"]
-                    task.channel_only = True
-                success, message = add_to_queue('single', task, st)
-                await msg.edit(font(f"""
-🧂 **AnimeSalt**
-
-🎬 **{series_name}**
-🏝️ Season {season} • Episode {episode}
-{"🗄️ Channel: `" + str(_ch["id"]) + "`" if _ch else "👤 No channel set — I'll send it to you here"}
-
-📥 **{message}**
-"""))
-                return
+                # Delivery choice (6 Dec 2026): the channel is decided
+                # when the user picks DM / Channel / Both, not here.
+                return await _ask_delivery(
+                    c, m, st, msg, task,
+                    f"Season {season} • Episode {episode}",
+                )
             if "/series/" in url:
                 await msg.edit(font("""
 🧂 **AnimeSalt series found!**
@@ -325,20 +312,12 @@ async def handle_url(c, m):
                 task.season = last_season
                 task.episode = latest_ep
                 task.site_key = 'animesalt'
-                _ch = resolve_anime_channel(title, user_id=uid)
-                if _ch:
-                    task.anime_channel_id = _ch["id"]
-                    task.channel_only = True
-                success, message = add_to_queue('single', task, st)
-                await msg.edit(font(f"""
-🧂 **AnimeSalt**
-
-🎬 **{title}**
-🏝️ Season {last_season} • Episode {latest_ep}
-
-📥 **{message}**
-"""))
-                return
+                # Delivery choice (6 Dec 2026): the channel is decided
+                # when the user picks DM / Channel / Both, not here.
+                return await _ask_delivery(
+                    c, m, st, msg, task,
+                    f"Season {last_season} • Episode {latest_ep}",
+                )
             return await msg.edit(font("❌ **Please send an AnimeSalt episode or series link**"))
 
 
@@ -377,17 +356,11 @@ async def handle_url(c, m):
                 task.series_name = title
                 task.episode = latest_ep
                 task.site_key = 'toono'
-                _set_task_channel(task, title, ep_url)
-
-                success, message = add_to_queue('single', task, st)
-                await msg.edit(font(f"""
-🎌 **Toono**
-
-🎬 **{title}**
-🏝️ Season {last_season} • Episode {latest_ep}
-
-📥 **{message}**
-"""))
+                # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+                return await _ask_delivery(
+                    c, m, st, msg, task,
+                    f"Season {last_season} • Episode {latest_ep}",
+                )
             else:
                 await msg.edit(font("❌ **I could not find the episode link**"))
             return
@@ -416,18 +389,8 @@ async def handle_url(c, m):
             task.series_name = title
             task.is_movie = True
             task.site_key = 'toono'
-            _set_task_channel(task, title, url)
-
-            success, message = add_to_queue('single', task, st)
-            await msg.edit(font(f"""
-🎥 **Toono Movie**
-
-🎬 **{title}**
-🍿 Movie
-
-📥 **{message}**
-"""))
-            return
+            # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+            return await _ask_delivery(c, m, st, msg, task, "Movie")
 
 
 
@@ -451,30 +414,17 @@ async def handle_url(c, m):
                 task.series_name = title
                 task.episode = latest_ep
                 task.site_key = 'toono'
-                _set_task_channel(task, title, ep_url)
-
-                success, message = add_to_queue('single', task, st)
-                await msg.edit(font(f"""
-🎌 **Toono**
-
-🎬 **{title}**
-📔 Episode {latest_ep}
-
-📥 **{message}**
-"""))
+                # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+                return await _ask_delivery(
+                    c, m, st, msg, task, f"Episode {latest_ep}",
+                )
             else:
 
                 task = Task(uid, cid, "episode", content_key, url)
                 task.series_name = "Toono Download"
                 task.site_key = 'toono'
-                _set_task_channel(task, "Toono Download", url)
-
-                success, message = add_to_queue('single', task, st)
-                await msg.edit(font(f"""
-🎌 **Toono**
-
-📥 **{message}**
-"""))
+                # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+                return await _ask_delivery(c, m, st, msg, task)
             return
 
 
@@ -503,18 +453,10 @@ async def handle_url(c, m):
                     task.series_name = title
                     task.episode = latest_ep
                     task.site_key = 'rareanimes'
-                    _set_task_channel(task, title, ep_url)
-
-                    success, message = add_to_queue('single', task, st)
-                    await msg.edit(font(f"""
-🎭 **RareAnimes**
-
-🎬 **{title}**
-📔 Episode {latest_ep}
-
-📥 **{message}**
-"""))
-                    return
+                    # Delivery choice (6 Dec 2026): ask DM / Channel / Both first.
+                    return await _ask_delivery(
+                        c, m, st, msg, task, f"Episode {latest_ep}",
+                    )
 
 
 
