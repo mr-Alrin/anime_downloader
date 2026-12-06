@@ -47,85 +47,85 @@ def get_help_buttons(user_id):
     return kb(rows)
 
 HELP_USER = """
-📺 **USER COMMANDS**
+📺 **What You Can Do**
 
-👨‍💻 **MONITOR & DOWNLOAD**
-• /anime NAME - Search anime by name
-• /set URL - Monitor anime
-• /batch URL S01 Ep 1-7 - Batch download
-• /list - View monitored list
-• /del NUM - Remove anime
-• /website - View monitored with details
-• /cancel - Cancel active task
+🔍 **Find & Follow Anime**
+• /anime NAME - Look up an anime by its name
+• /set URL - Keep an eye on an anime
+• /batch URL S01 Ep 1-7 - Grab a bunch of episodes at once
+• /list - See everything you're following
+• /del NUM - Stop following an anime
+• /website - See what you're following, with details
+• /cancel - Stop the task that's running
 
-🎬 **PER-ANIME SETTINGS**
-• /set_channel ID NAME - Channel for an anime
-• /set_thumb NAME - Thumbnail for an anime
-• /set_monitor NAME - Monitor on all 3 sites
-• /set_rename NAME - Rename template for an anime
+🎬 **Your Anime's Own Settings**
+• /set_channel ID NAME - Pick a channel for an anime
+• /set_thumb NAME - Pick a picture for an anime
+• /set_monitor NAME - Follow an anime on all 3 sites
+• /set_rename NAME - Pick a name style for an anime
 
-📥 **LEECH (Direct Link)**
-• /l0 URL - Download & upload
-• /l0 URL -e - Download, extract, upload
-• /l0 URL -e PASS - Extract with password
+📥 **Direct Links**
+• /l0 URL - Get the file & send it to you
+• /l0 URL -e - Get it, unpack it, send it
+• /l0 URL -e PASS - Unpack it with a password
 
-🖼️ **THUMBNAILS**
-• /thum NAME - Set (reply to image)
-• /seethum - View all
-• /delthum NAME - Delete
+🖼️ **Pictures**
+• /thum NAME - Set one (reply to a photo)
+• /seethum - See all of them
+• /delthum NAME - Remove one
 
-📝 **CAPTION**
-• /setcaption - Set custom caption
-• /seecaption - View your caption
-• /delcaption - Use default caption
+📝 **Captions**
+• /setcaption - Make your own caption
+• /seecaption - See your caption
+• /delcaption - Go back to the normal caption
 
-🔧 **UTILITY**
-• /status - Your status
-• /cleanup - Reset your data
+🔧 **Handy Stuff**
+• /status - How you're doing
+• /cleanup - Wipe your saved stuff
 
-💡 Just send any anime URL directly.
+💡 Tip: just paste any anime link here.
 """
 
 HELP_ADMIN = """
-⚔️ **ADMIN PANEL**
+⚔️ **Admin Tools**
 
-👮 **USER MANAGEMENT**
-• /ban ID - Ban user
-• /unban ID - Unban user
-• /seeban - View banned
+👮 **People**
+• /ban ID - Block a user
+• /unban ID - Let a user back in
+• /seeban - See who's blocked
 
-🍱 **BHANDARA COMMAND**
-• /free day - Start free access
-• /unfree - Stop free access
+🍱 **Free Access**
+• /free day - Turn on free access
+• /unfree - Turn off free access
 
-💎 **PREMIUM CONTROL**
-• /pm ID DAYS - Grant premium
-• /repm ID - Remove premium
-• /pmlist - View premium users
-• /npcleanup - Clean non-premium data
+💎 **Premium**
+• /pm ID DAYS - Give someone premium
+• /repm ID - Take premium away
+• /pmlist - See premium users
+• /npcleanup - Clear data of non-premium users
 
-📊 **SYSTEM**
-• /gstatus - Global status
-• /time MIN - Check interval
-• /cleanupspace - Clean temp files
-• /broadcast - Message all users
-• /domain OLD to NEW - Change domain
+📊 **The Bot Itself**
+• /gstatus - How the bot is doing overall
+• /time MIN - Set how often it checks
+• /cleanupspace - Clear temp files
+• /broadcast - Send a message to all users
+• /domain OLD to NEW - Move to a new domain
 """
 
 HELP_OWNER = """
-👑 **OWNER PANEL**
+👑 **Owner Tools**
 
-👥 **ADMIN MANAGEMENT**
-• /admin ID - Add admin
-• /radmin ID - Remove admin
-• /seeadmin - View admins
+👥 **Admins**
+• /admin ID - Make someone an admin
+• /radmin ID - Remove an admin
+• /seeadmin - See the admins
 
-📦 **BACKUP & RESTORE**
-• /backup - Manual backup
-• /update - Start restore mode
-• /restore confirm - Apply restore
+📦 **Backup & Bring Back**
+• /backup - Save a backup by hand
+• /update - Get ready to bring a backup back
+• /restore confirm - Bring the backup back
 
-📊 **SYSTEM**
-• /dashboard - Full dashboard
-• /reset - Reset database
+📊 **The Bot Itself**
+• /dashboard - See everything at a glance
+• /reset - Wipe the database
 """

@@ -13,31 +13,34 @@ from bot.utils.font import font
 
 @bot.on_message(filters.command("ban"))
 async def cmd_ban(c, m):
-    if not is_admin(m.from_user.id): return
-    if len(m.command) < 2: return await m.reply(font("❌ `/ban ID`"))
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
+    if len(m.command) < 2: return await m.reply(font("❌ Use it like this: `/ban ID`"))
     try: t = int(m.command[1])
-    except: return await m.reply(font("❌ Invalid"))
-    if t == db['owner_id']: return await m.reply(font("❌ Can't ban owner"))
+    except: return await m.reply(font("❌ That is not a good ID"))
+    if t == db['owner_id']: return await m.reply(font("❌ You can't block the owner"))
     db['banned'].add(t)
     db['admins'].discard(t)
     save_db()
-    await m.reply(font(f"🚫 Banned: `{t}`"))
+    await m.reply(font(f"🚫 Blocked user: `{t}`"))
 
 @bot.on_message(filters.command("unban"))
 async def cmd_unban(c, m):
-    if not is_admin(m.from_user.id): return
-    if len(m.command) < 2: return await m.reply(font("❌ `/unban ID`"))
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
+    if len(m.command) < 2: return await m.reply(font("❌ Use it like this: `/unban ID`"))
     try: t = int(m.command[1])
-    except: return await m.reply(font("❌ Invalid"))
+    except: return await m.reply(font("❌ That is not a good ID"))
     db['banned'].discard(t)
     save_db()
-    await m.reply(font(f"✅ Unbanned: `{t}`"))
+    await m.reply(font(f"✅ User is back: `{t}`"))
 
 @bot.on_message(filters.command("seeban"))
 async def cmd_seeban(c, m):
-    if not is_admin(m.from_user.id): return
-    if not db['banned']: return await m.reply(font("🚫 None"))
-    t = "🚫 **Banned:**\n" + "\n".join([f"`{u}`" for u in db['banned']])
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
+    if not db['banned']: return await m.reply(font("🚫 Nobody is blocked"))
+    t = "🚫 **Blocked people:**\n" + "\n".join([f"`{u}`" for u in db['banned']])
     await m.reply(font(t))
 
 
@@ -46,7 +49,7 @@ async def cmd_seeban(c, m):
 @bot.on_message(filters.command("npcleanup"))
 async def cmd_npcleanup(c, m):
     if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+        return await m.reply(font("Only admins can use this."))
 
 
     non_premium_with_data = set()
@@ -64,7 +67,7 @@ async def cmd_npcleanup(c, m):
             non_premium_with_data.add(uid)
 
     if not non_premium_with_data:
-        return await m.reply(font("✅ **No non-premium user data found!**\n\nAll users with data are premium/admin/owner."))
+        return await m.reply(font("✅ **Nothing to clean!**\n\nEveryone who has saved stuff here is a premium user, an admin, or the owner."))
 
 
     preview_anime = 0
@@ -81,22 +84,22 @@ async def cmd_npcleanup(c, m):
             preview_thumbs += len(db['thumbnails'][uid])
 
     btns = [
-        [danger_btn(font("⚠️ YES, REMOVE ALL"), callback_data="npcleanup_confirm")],
+        [danger_btn(font("⚠️ Yes, delete it all"), callback_data="npcleanup_confirm")],
         [danger_btn(font("❌ Cancel"), callback_data="npcleanup_cancel")]
     ]
 
     await m.reply(font(f"""
-⚠️ **NON-PREMIUM CLEANUP**
+⚠️ **CLEAN UP FREE USERS' SAVED STUFF**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📊 **Found {len(non_premium_with_data)} non-premium users with data**
+📊 **Found {len(non_premium_with_data)} free users with saved stuff**
 
-🗑️ **Will be removed:**
-   🎬 Monitored Anime: ~{preview_anime}
-   🖼️ Thumbnails: ~{preview_thumbs}
+🗑️ **This will delete:**
+   🎬 Anime being watched: about {preview_anime}
+   🖼️ Thumbnails: about {preview_thumbs}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⚠️ This action is **IRREVERSIBLE**!
+⚠️ You can't undo this!
 
 Are you sure?
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -106,16 +109,16 @@ Are you sure?
 @bot.on_callback_query(filters.regex(r"^npcleanup_"))
 async def cb_npcleanup(c, q):
     if not is_admin(q.from_user.id):
-        return await q.answer(font("❌ Admin only"), show_alert=True)
+        return await q.answer(font("Only admins can use this."), show_alert=True)
 
     if q.data == "npcleanup_cancel":
-        return await q.message.edit(font("❌ **Cleanup Cancelled**"))
+        return await q.message.edit(font("❌ **Clean-up stopped**"))
 
 
-    await q.message.edit(font("⏳ **Starting Cleanup...**\n\n📊 Progress: 0%"))
+    await q.message.edit(font("⏳ **Starting the clean-up...**\n\n📊 Done: 0%"))
 
 
-    await q.message.edit(font("🔍 **Step 1/5:** Finding non-premium users...\n\n📊 Progress: [██░░░░░░░░] 20%"))
+    await q.message.edit(font("🔍 **Step 1 of 5:** Finding free users...\n\n📊 Done: [██░░░░░░░░] 20%"))
 
     removed_data = {}
     non_premium_users = set()
@@ -135,7 +138,7 @@ async def cb_npcleanup(c, q):
                 non_premium_users.add(uid)
 
 
-    await q.message.edit(font(f"🎬 **Step 2/5:** Removing anime subscriptions...\n\n👥 Found: {len(non_premium_users)} users\n📊 Progress: [████░░░░░░] 40%"))
+    await q.message.edit(font(f"🎬 **Step 2 of 5:** Removing watched anime...\n\n👥 Found: {len(non_premium_users)} people\n📊 Done: [████░░░░░░] 40%"))
 
     for key, data in list(db['monitored'].items()):
         series_name = data.get('series_name', 'Unknown')
@@ -156,7 +159,7 @@ async def cb_npcleanup(c, q):
             del db['monitored'][key]
 
 
-    await q.message.edit(font("🖼️ **Step 3/5:** Removing thumbnails...\n\n📊 Progress: [██████░░░░] 60%"))
+    await q.message.edit(font("🖼️ **Step 3 of 5:** Removing thumbnails...\n\n📊 Done: [██████░░░░] 60%"))
 
     for uid in list(db.get('thumbnails', {}).keys()):
         if uid in non_premium_users:
@@ -170,7 +173,7 @@ async def cb_npcleanup(c, q):
                 del db['thumb_last_used'][uid]
 
 
-    await q.message.edit(font("📝 **Step 4/5:** Removing captions...\n\n📊 Progress: [████████░░] 80%"))
+    await q.message.edit(font("📝 **Step 4 of 5:** Removing captions...\n\n📊 Done: [████████░░] 80%"))
 
     for uid in list(db.get('captions', {}).keys()):
         if uid in non_premium_users:
@@ -186,16 +189,16 @@ async def cb_npcleanup(c, q):
             del db['thumb_last_used'][uid]
 
 
-    await q.message.edit(font(f"💾 **Step 5/5:** Saving database...\n\n📊 Progress: [█████████░] 90%"))
+    await q.message.edit(font(f"💾 **Step 5 of 5:** Saving everything...\n\n📊 Done: [█████████░] 90%"))
 
     save_db()
 
-    await q.message.edit(font("✅ **Cleanup Complete!**\n\n📊 Progress: [██████████] 100%"))
+    await q.message.edit(font("✅ **Clean-up done!**\n\n📊 Done: [██████████] 100%"))
     await asyncio.sleep(1)
 
 
     if not removed_data:
-        return await q.message.edit(font("✅ **No data to remove!**"))
+        return await q.message.edit(font("✅ **Nothing to remove!**"))
 
     total_users = len(removed_data)
     total_anime = sum(len(d['anime']) for d in removed_data.values())
@@ -208,38 +211,38 @@ async def cb_npcleanup(c, q):
         user_section = f"\n👤 **User ID:** `{uid}`"
 
         if data['anime']:
-            user_section += f"\n   🎬 **Anime Removed ({len(data['anime'])}):**"
+            user_section += f"\n   🎬 **Anime taken off ({len(data['anime'])}):**"
             for anime in data['anime'][:5]:
                 user_section += f"\n      • {anime}"
             if len(data['anime']) > 5:
                 user_section += f"\n      • ...+{len(data['anime']) - 5} more"
 
         if data['thumbs']:
-            user_section += f"\n   🖼️ **Thumbnails Removed ({len(data['thumbs'])}):**"
+            user_section += f"\n   🖼️ **Thumbnails taken off ({len(data['thumbs'])}):**"
             for thumb in data['thumbs'][:5]:
                 user_section += f"\n      • {thumb}"
             if len(data['thumbs']) > 5:
                 user_section += f"\n      • ...+{len(data['thumbs']) - 5} more"
 
         if data.get('captions'):
-            user_section += f"\n   📝 **Caption:** Removed"
+            user_section += f"\n   📝 **Caption:** Taken off"
 
         report_lines.append(user_section)
 
 
     full_report = f"""
-🗑️ **NON-PREMIUM CLEANUP COMPLETE!**
+🗑️ **CLEAN-UP DONE!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📊 **SUMMARY**
+📊 **WHAT WAS DONE**
 ━━━━━━━━━━━━━━━━━━━━━━
-👥 Users Cleaned: **{total_users}**
-🎬 Anime Removed: **{total_anime}**
-🖼️ Thumbnails Removed: **{total_thumbs}**
-📝 Captions Removed: **{total_captions}**
+👥 People cleaned up: **{total_users}**
+🎬 Anime removed: **{total_anime}**
+🖼️ Thumbnails removed: **{total_thumbs}**
+📝 Captions removed: **{total_captions}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📋 **DETAILED REPORT**
+📋 **FULL LIST**
 ━━━━━━━━━━━━━━━━━━━━━━
 """
 
@@ -248,7 +251,7 @@ async def cb_npcleanup(c, q):
 
     full_report += f"""
 ━━━━━━━━━━━━━━━━━━━━━━
-✅ **Cleanup completed by:** {q.from_user.first_name}
+✅ **Done by:** {q.from_user.first_name}
 ⏰ **Time:** {datetime.now().strftime('%d %b %Y, %H:%M')}
 ━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -257,25 +260,25 @@ async def cb_npcleanup(c, q):
     if len(full_report) > 4000:
 
         summary = f"""
-🗑️ **NON-PREMIUM CLEANUP COMPLETE!**
+🗑️ **CLEAN-UP DONE!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📊 **SUMMARY**
+📊 **WHAT WAS DONE**
 ━━━━━━━━━━━━━━━━━━━━━━
-👥 Users Cleaned: **{total_users}**
-🎬 Anime Removed: **{total_anime}**
-🖼️ Thumbnails Removed: **{total_thumbs}**
-📝 Captions Removed: **{total_captions}**
+👥 People cleaned up: **{total_users}**
+🎬 Anime removed: **{total_anime}**
+🖼️ Thumbnails removed: **{total_thumbs}**
+📝 Captions removed: **{total_captions}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📋 Detailed report is too long.
-Sending as separate messages...
+📋 The full list is too long.
+Sending it in parts...
 ━━━━━━━━━━━━━━━━━━━━━━
 """
         await q.message.edit(font(summary))
 
 
-        current_chunk = "📋 **DETAILED REPORT:**\n"
+        current_chunk = "📋 **FULL LIST:**\n"
         for line in report_lines:
             if len(current_chunk) + len(line) > 3500:
                 await c.send_message(q.message.chat.id, font(current_chunk))

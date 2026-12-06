@@ -293,21 +293,21 @@ def make_caption(anime_name, filepath, size, duration, user_id=None, clean_filen
     if info.get('is_movie'):
         cap = f"""🎬 {display_name}
 ╭━━━━━━━━━━━━━━━━━━━╮
-│ 🍿 Type: Movie
-│ 🌐 Language: {language}
+│ 🍿 Kind: Movie
+│ 🌐 Audio: {language}
 │ 📊 Quality: {quality}
 │ 📦 Size: {size_str}
-│ ⏱️ Duration: {duration_str}
+│ ⏱️ Length: {duration_str}
 ╰━━━━━━━━━━━━━━━━━━━╯"""
     else:
         cap = f"""🎬 {display_name}
 ╭━━━━━━━━━━━━━━━━━━━╮
 │ 🏝️ Season: {season}
 │ 📺 Episode: {episode}
-│ 🌐 Language: {language}
+│ 🌐 Audio: {language}
 │ 📊 Quality: {quality}
 │ 📦 Size: {size_str}
-│ ⏱️ Duration: {duration_str}
+│ ⏱️ Length: {duration_str}
 ╰━━━━━━━━━━━━━━━━━━━╯"""
 
     return cap

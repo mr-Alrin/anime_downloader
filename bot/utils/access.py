@@ -27,7 +27,7 @@ async def cooldown_check(m):
         return True
     can_proceed, remaining = check_cooldown(uid)
     if not can_proceed:
-        await m.reply(f"⏳ **Cooldown Active**\n\nPlease wait **{remaining} seconds**")
+        await m.reply(f"⏳ **Hold On A Sec**\n\nTry again in **{remaining} seconds**")
         return False
     return True
 
@@ -105,12 +105,12 @@ async def premium_check(m):
 
     if not is_premium(uid):
         await m.reply(font("""
-🚫 <b>Premium Required!</b>
+🚫 <b>You Need Premium To Use This Bot!</b>
 
-<blockquote>This bot is premium only. Contact the owner for premium access.</blockquote>
+<blockquote>This bot is for premium members only. Ask the owner to get premium access.</blockquote>
 
-✅ Auto monitoring • Batch downloads (15 eps)
-✅ Custom caption &amp; thumbnails • All qualities (360p–1080p)
+✅ New episodes on their own • 15 episodes in one batch
+✅ Your own caption and pictures • Every quality (360p–1080p)
 """), parse_mode=enums.ParseMode.HTML)
         return False
     return True

@@ -47,13 +47,13 @@ async def process_batch(task, episodes, st):
             if task.cancelled:
                 print(f"❌ Batch cancelled at episode {idx}/{len(episodes)}")
                 await st.update(font(f"""
-❌ **Batch Cancelled!**
+❌ **Batch Stopped!**
 
 📺 **{task.series_name}**
-✅ Completed: {len(results['success'])} episodes
-❌ Cancelled at: Episode {idx}/{len(episodes)}
+✅ Done: {len(results['success'])} episodes
+❌ Stopped at: Episode {idx}/{len(episodes)}
 
-🗑️ Remaining episodes skipped.
+🗑️ The rest were skipped.
 """), force=True)
                 break
 
@@ -81,11 +81,11 @@ async def process_batch(task, episodes, st):
             print(f"\n[Batch {idx}/{len(episodes)}] Starting Episode {ep_num}")
 
             await st.update(font(f"""
-📥 **Batch Progress**
+📥 **Batch In Progress**
 
 📺 **{task.series_name}**
-🎬 Episode {ep_num} • {idx}/{len(episodes)}
-✅ Success: {len(results['success'])} • ❌ Failed: {len(results['failed'])} • ⏳ Left: {len(episodes) - idx + 1}
+🎬 Episode {ep_num} • {idx} of {len(episodes)}
+✅ Done: {len(results['success'])} • ❌ Failed: {len(results['failed'])} • ⏳ Left: {len(episodes) - idx + 1}
 """), force=True)
 
             try:
@@ -135,7 +135,7 @@ async def process_batch(task, episodes, st):
                 )
                 if result and hasattr(ep_task, 'valid_files') and ep_task.valid_files:
                     if needs_channel and not getattr(ep_task, 'channel_uploaded', False):
-                        results['failed'].append((ep_num, "Channel upload failed"))
+                        results['failed'].append((ep_num, "Could not send to channel"))
                         print(f"❌ Episode {ep_num} - FAILED (channel upload)")
                     else:
                         valid_files = ep_task.valid_files
@@ -155,7 +155,7 @@ async def process_batch(task, episodes, st):
 
                         print(f"✅ Episode {ep_num} - SUCCESS ({len(valid_files)} files, {fmt_bytes(episode_size)})")
                 else:
-                    results['failed'].append((ep_num, "Download failed"))
+                    results['failed'].append((ep_num, "Could not download"))
                     print(f"❌ Episode {ep_num} - FAILED")
 
             except Exception as e:
@@ -170,7 +170,7 @@ async def process_batch(task, episodes, st):
                     pass
 
             if idx < len(episodes):
-                await st.update(font(f"✅ **Episode {ep_num} Done!**\n\n⏳ Next episode in 5 seconds..."), force=True)
+                await st.update(font(f"✅ **Episode {ep_num} is done!**\n\n⏳ Next one starts in 5 seconds..."), force=True)
                 await asyncio.sleep(5)
 
         total_time = time.time() - batch_start_time
@@ -196,7 +196,7 @@ async def process_batch(task, episodes, st):
 
         failed_lines = ""
         if results['failed']:
-            failed_lines = "\n⚠️ **FAILED EPISODES**\n"
+            failed_lines = "\n⚠️ **EPISODES THAT DIDN'T WORK**\n"
             for ep_num, error in results['failed']:
                 failed_lines += f"   ❌ Episode {ep_num} - {error}\n"
 
@@ -204,25 +204,25 @@ async def process_batch(task, episodes, st):
         last_ep = episodes[-1][0] if isinstance(episodes[-1], (tuple, list)) else len(episodes)
 
         summary = f"""
-🎉 **Batch Download Complete!**
+🎉 **All Done — Batch Finished!**
 
 📺 **{task.series_name}**
-📔 Episodes: {first_ep} to {last_ep} • Total: {len(episodes)}
+📔 Episodes: {first_ep} to {last_ep} • In total: {len(episodes)}
 
-✅ Success: {len(results['success'])} • ❌ Failed: {len(results['failed'])}
+✅ Done: {len(results['success'])} • ❌ Failed: {len(results['failed'])}
 
-📁 Files: {results['total_files']} • 💾 Size: {fmt_bytes(results['total_size'])}
+📁 Files: {results['total_files']} • 💾 Total size: {fmt_bytes(results['total_size'])}
 
-**Quality Breakdown:**
+**Quality Split:**
 {quality_lines}
 
-✅ **DELIVERED EPISODES**
+✅ **SENT EPISODES**
 {success_lines}
 {failed_lines}
 👥 Sent to: {destination_display(task)} • ⏱️ {fmt_time(total_time)}
 """
         if len(results['success']) == len(episodes):
-            summary += "\n🎊 **All episodes sent successfully!**"
+            summary += "\n🎊 **Every episode reached its place!**"
 
         await st.update(font(summary), force=True, parse_mode=enums.ParseMode.HTML)
 
@@ -231,7 +231,7 @@ async def process_batch(task, episodes, st):
     except Exception as e:
         print(f"Batch Error: {e}")
         traceback.print_exc()
-        await st.send(font(f"❌ Batch Error: {str(e)[:100]}"))
+        await st.send(font(f"❌ Something went wrong with the batch: {str(e)[:100]}"))
         return False
     finally:
         for ep_t in all_ep_tasks:

@@ -18,13 +18,13 @@ from bot.utils.font import font
 async def cmd_set(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("🚫 Banned"))
+        return await m.reply(font("🚫 You can't use this bot"))
     if not await premium_check(m):
         return
     if not await cooldown_check(m):
         return
     if len(m.command) < 2:
-        return await m.reply(font("❌ **Usage:** `/set URL`"))
+        return await m.reply(font("❌ **Send it like this:** `/set URL`"))
 
     url = m.command[1]
 
@@ -33,14 +33,14 @@ async def cmd_set(c, m):
 
     if not site_key:
         return await m.reply(font(f"""
-❌ **Unsupported Website**
+❌ **I do not know this website**
 
-Supported: toono.app, rareanimes.buzz, animedubhindi.me
+I work with: toono.app, rareanimes.buzz, animedubhindi.me
 """))
 
     update_cooldown(uid)
     st = Status(c, m.chat.id)
-    msg = await st.create(font(f"{site_data['name']} **Detected!**\n\n⏳ Setting up..."))
+    msg = await st.create(font(f"{site_data['name']} **found!**\n\n⏳ Setting it up..."))
 
     try:
         title = None
@@ -64,10 +64,10 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
             episodes = result[4] if len(result) > 4 else {}
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not redirect_url:
-                return await msg.edit(font("❌ **Could not find episode page**"))
+                return await msg.edit(font("❌ **I could not find its episode page**"))
 
 
             monitor_url = redirect_url
@@ -82,7 +82,7 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
             await msg.edit(font(f"""
 🎭 **RareAnimes**
 
-🔍 Scanning for episodes...
+🔍 Looking for episodes...
 """))
 
             finder = RareAnimesFinder(st)
@@ -95,10 +95,10 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
             eps = result[3] if len(result) > 3 else []
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("❌ **No episodes here!**"))
 
 
             monitor_url = url
@@ -124,16 +124,16 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
 
         elif site_key == 'toono':
             if "/series/" not in url:
-                return await m.reply(font("❌ **Invalid Toono URL**\n\nUse: `/set https://toono.in/series/anime-name`"))
+                return await m.reply(font("❌ **That Toono link is not right**\n\nUse: `/set https://toono.in/series/anime-name`"))
 
             f = Finder(st)
             title, season, latest_ep, eps = await f.get_info(url)
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("❌ **No episodes here!**"))
 
 
             monitor_url = url
@@ -150,7 +150,7 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
                 latest_ep = eps[-1][1]
 
         else:
-            return await msg.edit(font("❌ **This URL type doesn't support monitoring**"))
+            return await msg.edit(font("❌ **I cannot follow this kind of link**"))
 
 
 
@@ -161,7 +161,7 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
             if k == key:
                 for sub in d['subscribers']:
                     if sub['user_id'] == uid:
-                        return await msg.edit(font(f"⚠️ **Already monitoring:** {title}"))
+                        return await msg.edit(font(f"⚠️ **You already follow:** {title}"))
 
 
 
@@ -173,7 +173,7 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
             if not any(s['user_id'] == uid for s in db['monitored'][key]['subscribers']):
                 db['monitored'][key]['subscribers'].append({'user_id': uid, 'chat_id': m.chat.id})
                 save_db()
-            return await msg.edit(font(f"✅ **Added to existing:** {title}"))
+            return await msg.edit(font(f"✅ **Added you to:** {title}"))
 
         db['monitored'][key] = {
             'series_name': title,
@@ -189,13 +189,13 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
         save_db()
 
         await msg.edit(font(f"""
-✅ **Monitoring Started!**
+✅ **I will watch it for you!**
 
 {site_data['name']}
 🎬 **{title}**
-🏝️ Season {season or 1} • Latest Ep {latest_ep or 0} • Every {intv} min
+🏝️ Season {season or 1} • Newest Ep {latest_ep or 0} • I check every {intv} min
 
-📥 Downloading latest episode...
+📥 Getting the newest episode now...
 """))
 
 
@@ -212,4 +212,4 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
     except Exception as e:
         print(f"Set Error: {e}")
         traceback.print_exc()
-        await msg.edit(font(f"❌ **Error:** {str(e)[:100]}"))
+        await msg.edit(font(f"❌ **Something went wrong:** {str(e)[:100]}"))

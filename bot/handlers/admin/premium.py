@@ -16,20 +16,20 @@ from bot.utils.font import font
 
 @bot.on_message(filters.command("pm"))
 async def cmd_premium(c, m):
-    if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+    if not is_owner(m.from_user.id):
+        return await m.reply(font("Only the owner can use this."))
 
     if len(m.command) < 3:
-        return await m.reply(font("❌ Usage: `/pm <UserID> <Days>`\n\nExample: `/pm 123456789 30`"))
+        return await m.reply(font("❌ How to use: `/pm <UserID> <Days>`\n\nTry this: `/pm 123456789 30`"))
 
     try:
         target_id = int(m.command[1])
         days = int(m.command[2])
     except:
-        return await m.reply(font("❌ Invalid format"))
+        return await m.reply(font("❌ Wrong way to write it — use numbers only"))
 
     if days < 1 or days > 3650:
-        return await m.reply(font("❌ Days: 1-3650"))
+        return await m.reply(font("❌ Days must be between 1 and 3650"))
 
     add_premium(target_id, days, m.from_user.id)
 
@@ -38,11 +38,11 @@ async def cmd_premium(c, m):
     expiry_str = expiry_date.strftime("%d %b %Y")
 
     await m.reply(font(f"""
-✅ **Premium Granted!**
+✅ **Premium turned on!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-👤 User: `{target_id}`
-💎 Duration: {days} days
+👤 Person: `{target_id}`
+💎 For: {days} days
 📅 Expires: {expiry_str}
 👮 By: {m.from_user.first_name}
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -50,77 +50,77 @@ async def cmd_premium(c, m):
 
     try:
         await c.send_message(target_id, font(f"""
-🎉 **Premium Activated!**
+🎉 **Your premium is on!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-💎 Premium Access Granted!
+💎 You now have premium!
 
-⏳ Validity: {days} days
+⏳ Good for: {days} days
 📅 Expires: {expiry_str}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-✨ **Features Unlocked:**
-🎬 Auto monitoring
-📥 Batch downloads
-🖼️ Custom thumbnails
-⚡ Fast downloads
+✨ **What you can do now:**
+🎬 Auto watch for new episodes
+📥 Download many episodes at once
+🖼️ Your own thumbnails
+⚡ Faster downloads
 
-Use: /start
+Send /start to begin
 """))
     except:
-        await m.reply(font("⚠️ User hasn't started bot"))
+        await m.reply(font("⚠️ Could not tell them — they have not started the bot yet"))
 
 
 @bot.on_message(filters.command(["repm", "pm_remov"]))
 async def cmd_remove_premium(c, m):
-    if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+    if not is_owner(m.from_user.id):
+        return await m.reply(font("Only the owner can use this."))
 
     if len(m.command) < 2:
-        return await m.reply(font("❌ Usage: `/pm_remov <UserID>`"))
+        return await m.reply(font("❌ How to use: `/pm_remov <UserID>`"))
 
     try:
         target_id = int(m.command[1])
     except:
-        return await m.reply(font("❌ Invalid ID"))
+        return await m.reply(font("❌ That is not a good ID"))
 
     if target_id == db['owner_id']:
-        return await m.reply(font("❌ Can't remove owner"))
+        return await m.reply(font("❌ You can't take premium from the owner"))
 
     if target_id in db.get('admins', set()):
-        return await m.reply(font("❌ Can't remove admin"))
+        return await m.reply(font("❌ You can't take premium from an admin"))
 
     if remove_premium(target_id):
         await m.reply(font(f"""
-✅ **Premium Removed!**
+✅ **Premium turned off!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-👤 User: `{target_id}`
-🔓 Now: Free User
+👤 Person: `{target_id}`
+🔓 Now: A free user
 👮 By: {m.from_user.first_name}
 ━━━━━━━━━━━━━━━━━━━━━━
 """))
 
         try:
-            await c.send_message(target_id, font("⚠️ **Premium Expired**\n\nContact @RJGamer07 to renew"))
+            await c.send_message(target_id, font("⚠️ **Your premium has ended**\n\nMessage @dr_nginx to get it back"))
         except:
             pass
     else:
-        await m.reply(font("❌ User not premium"))
+        await m.reply(font("❌ This person does not have premium"))
 
 @bot.on_message(filters.command("pmlist"))
 async def cmd_premium_list(c, m):
-    if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+    if not is_owner(m.from_user.id):
+        return await m.reply(font("Only the owner can use this."))
 
     premium_users = db.get('premium_users', {})
 
     if not premium_users:
-        return await m.reply(font("📋 No premium users"))
+        return await m.reply(font("📋 Nobody has premium yet"))
 
     from datetime import datetime
 
-    msg = "💎 **PREMIUM USERS**\n"
+    msg = "💎 **PEOPLE WITH PREMIUM**\n"
     msg += "━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
     sorted_users = sorted(premium_users.items(), key=lambda x: x[1]['expires'])
@@ -142,12 +142,12 @@ async def cmd_premium_list(c, m):
 
         msg += f"**{idx}.** {name}\n"
         msg += f"   📱 ID: `{uid}`\n"
-        msg += f"   👤 User: {username}\n"
-        msg += f"   ⏳ Validity: {days_left} days\n"
+        msg += f"   👤 Name: {username}\n"
+        msg += f"   ⏳ Days left: {days_left}\n"
         msg += f"   📅 Expires: {expiry_str}\n"
         msg += f"━━━━━━━━━━━━━━━━━━━━━━\n"
 
-    msg += f"\n📊 Total: {len(premium_users)} users"
+    msg += f"\n📊 Total: {len(premium_users)} people"
 
     await m.reply(font(msg))
 
@@ -158,21 +158,21 @@ async def cmd_premium_list(c, m):
 async def broadcast_free_access(c, expiry_str):
     success, failed = 0, 0
     broadcast_msg = f"""
-🎉 **GREAT NEWS!** 🎉
+🎉 **GOOD NEWS!** 🎉
 
 ━━━━━━━━━━━━━━━━━━━━━━
-Ab aap is bot ko bilkul **FREE** mein use kar sakte hain!
+You can now use this bot totally **FREE**!
 
-📅 **Free Access Expiry:** {expiry_str}
+📅 **Free until:** {expiry_str}
 ━━━━━━━━━━━━━━━━━━━━━━
 
-Premium features unlocked for everyone:
-🎬 Auto monitoring
-📥 Batch downloads
-🖼️ Custom thumbnails
-⚡ Fast downloads
+Everyone can now use:
+🎬 Auto watch for new episodes
+📥 Download many episodes at once
+🖼️ Your own thumbnails
+⚡ Faster downloads
 
-Jaldi se apne favorite anime download karein! 🚀
+Go grab your favourite anime now! 🚀
 """
 
     for uid in list(db.get('users', {}).keys()):
@@ -185,25 +185,25 @@ Jaldi se apne favorite anime download karein! 🚀
 
 
     try:
-        await c.send_message(db['owner_id'], font(f"📢 **Free Access Broadcast Complete!**\n✅ Sent: {success}\n❌ Failed/Blocked: {failed}"))
+        await c.send_message(db['owner_id'], font(f"📢 **Free-access message sent to all!**\n✅ Reached: {success}\n❌ Did not reach: {failed}"))
     except:
         pass
 
 
 @bot.on_message(filters.command("free"))
 async def cmd_free(c, m):
-    if not is_admin(m.from_user.id) and not is_owner(m.from_user.id):
-        return await m.reply(font("❌ **Admin only command**"))
+    if not is_owner(m.from_user.id):
+        return await m.reply(font("Only the owner can use this."))
 
     if len(m.command) < 2:
-        return await m.reply(font("❌ **Usage:** `/free <days>`\n\n📌 **Example:** `/free 20` (20 din ke liye free)"))
+        return await m.reply(font("❌ **How to use:** `/free <days>`\n\n📌 **Try this:** `/free 20` (free for 20 days)"))
 
     try:
         days = int(m.command[1])
         if days < 1:
-            return await m.reply(font("❌ Din 1 ya usse zyada hone chahiye."))
+            return await m.reply(font("❌ Days must be 1 or more."))
     except:
-        return await m.reply(font("❌ **Invalid format!** Sirf number likhein."))
+        return await m.reply(font("❌ **Wrong format!** Please send only a number."))
 
 
     expiry_timestamp = time.time() + (days * 86400)
@@ -216,15 +216,15 @@ async def cmd_free(c, m):
     expiry_str = expiry_date.strftime("%d %b %Y, %I:%M %p")
 
     await m.reply(font(f"""
-✅ **GLOBAL FREE ACCESS ACTIVATED!**
+✅ **FREE ACCESS IS ON FOR EVERYONE!**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⏳ **Duration:** {days} Days
-📅 **Exact Expiry:** {expiry_str}
+⏳ **For:** {days} days
+📅 **Ends on:** {expiry_str}
 ━━━━━━━━━━━━━━━━━━━━━━
 
-✅ Database updated.
-📤 Old users ko background mein broadcast start ho gaya hai...
+✅ Saved.
+📤 Telling all old users about it in the background...
 """))
 
 
@@ -233,10 +233,10 @@ async def cmd_free(c, m):
 
 @bot.on_message(filters.command("unfree"))
 async def cmd_unfree(c, m):
-    if not is_admin(m.from_user.id) and not is_owner(m.from_user.id):
-        return await m.reply(font("❌ **Admin only command**"))
+    if not is_owner(m.from_user.id):
+        return await m.reply(font("Only the owner can use this."))
 
     db['global_free_expiry'] = 0
     save_db()
 
-    await m.reply(font("🛑 **GLOBAL FREE ACCESS DEACTIVATED!**\n\nBot ab wapas normal/paid mode mein aa gaya hai."))
+    await m.reply(font("🛑 **FREE ACCESS IS OFF FOR EVERYONE!**\n\nThe bot is back to normal paid mode."))

@@ -52,12 +52,12 @@ async def handle_url(c, m):
     url = m.text.strip()
 
     if is_banned(uid):
-        return await m.reply(font("🚫 Banned"))
+        return await m.reply(font("🚫 You can't use this bot"))
 
 
     is_joined, fsub_markup = await check_force_sub(c, uid)
     if not is_joined:
-        return await m.reply(font("🔒 **Join channel first!**\n\nUse /start"), reply_markup=fsub_markup)
+        return await m.reply(font("🔒 **Please join the channel first!**\n\nSend /start"), reply_markup=fsub_markup)
 
     if not await premium_check(m):
         return
@@ -68,7 +68,7 @@ async def handle_url(c, m):
     update_cooldown(uid)
 
     st = Status(c, cid)
-    msg = await st.create(font("🔍 **Detecting URL type...**"))
+    msg = await st.create(font("🔍 **Checking your link...**"))
 
     try:
 
@@ -79,7 +79,7 @@ async def handle_url(c, m):
         if site_key:
             site_name = site_data['name']
             site_type = site_data['type']
-            await msg.edit(font(f"{site_name} **Detected!**\n\n⏳ Processing..."))
+            await msg.edit(font(f"{site_name} **found!**\n\n⏳ Working on it..."))
         else:
             site_name = "🔍 Unknown"
             site_type = "unknown"
@@ -90,7 +90,7 @@ async def handle_url(c, m):
 
 
         if "swift.multiquality" in url or "multiquality.click" in url or "liptron" in url.lower():
-            await msg.edit(font("⚡ **Swift URL Detected!**\n\n📥 Queuing..."))
+            await msg.edit(font("⚡ **Swift link found!**\n\n📥 Putting it in line..."))
 
             task = Task(uid, cid, "swift", content_key, url)
             task.series_name = "Swift Download"
@@ -98,7 +98,7 @@ async def handle_url(c, m):
 
             success, message = add_to_queue('single', task, st)
             await msg.edit(font(f"""
-⚡ **Swift Player**
+⚡ **Swift**
 
 📥 **{message}**
 """))
@@ -108,7 +108,7 @@ async def handle_url(c, m):
 
 
         if "codedew.com/zipper" in url.lower():
-            await msg.edit(font("?? **Codedew Detected!**\n\n📥 Queuing..."))
+            await msg.edit(font("🔗 **Codedew link found!**\n\n📥 Putting it in line..."))
 
             task = Task(uid, cid, "codedew", content_key, url)
             task.series_name = "Codedew Download"
@@ -127,9 +127,9 @@ async def handle_url(c, m):
 
         if site_key == 'gdflix' or ("gdflix" in url.lower() and "/file/" in url):
             await msg.edit(font(f"""
-📦 **GDFlix Detected!**
+📦 **GDFlix link found!**
 
-🔗 Direct file link — queuing download...
+🔗 A direct file link — putting it in line...
 """))
 
             task = Task(uid, cid, "gdflix", content_key, url)
@@ -150,9 +150,9 @@ async def handle_url(c, m):
 
         if site_key == 'animedubhindi':
             await msg.edit(font(f"""
-🎬 **AnimeDubHindi Detected!**
+🎬 **AnimeDubHindi found!**
 
-🔍 Scanning for episodes...
+🔍 Looking for episodes...
 """))
 
             finder = AnimeDubHindiFinder(st)
@@ -166,10 +166,10 @@ async def handle_url(c, m):
             episodes = result[4] if len(result) > 4 else {}
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not episodes:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("❌ **No episodes here!**"))
 
 
             task = Task(uid, cid, "episode", content_key, url)
@@ -191,8 +191,8 @@ async def handle_url(c, m):
 👽 **AnimeDubHindi**
 
 🎬 **{title}**
-🏝️ Season {season} • Latest Ep {latest_ep}
-📊 Qualities: {qual_str} • Total Eps: {len(episodes)}
+🏝️ Season {season} • Newest Ep {latest_ep}
+📊 Qualities: {qual_str} • Episodes in all: {len(episodes)}
 
 📥 **{message}**
 """))
@@ -203,9 +203,9 @@ async def handle_url(c, m):
 
         if site_key == 'rareanimes':
             await msg.edit(font(f"""
-🎭 **RareAnimes Detected!**
+🎭 **RareAnimes found!**
 
-🔍 Scanning for episodes...
+🔍 Looking for episodes...
 """))
 
             finder = RareAnimesFinder(st)
@@ -218,10 +218,10 @@ async def handle_url(c, m):
             eps = result[3] if len(result) > 3 else []
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("❌ **No episodes here!**"))
 
 
             ep_url = None
@@ -240,7 +240,7 @@ async def handle_url(c, m):
                     latest_ep = last[1]
 
             if not ep_url:
-                return await msg.edit(font("❌ **Could not find episode URL**"))
+                return await msg.edit(font("❌ **I could not find the episode link**"))
 
 
             task = Task(uid, cid, "episode", content_key, ep_url)
@@ -256,7 +256,7 @@ async def handle_url(c, m):
 
 🎬 **{title}**
 🏝️ Season {season} • Episode {latest_ep}
-📊 Total Episodes: {len(eps)}
+📊 Episodes in all: {len(eps)}
 
 📥 **{message}**
 """))
@@ -272,7 +272,7 @@ async def handle_url(c, m):
             if "/episode/" in url:
                 slug, season, episode = parse_animesalt_episode_url(url)
                 if not slug:
-                    return await msg.edit(font("❌ **Could not parse AnimeSalt episode link**"))
+                    return await msg.edit(font("❌ **I could not read this AnimeSalt episode link**"))
                 series_name = slug.replace("-", " ").title()
                 task = Task(uid, cid, "episode", content_key, url)
                 task.series_name = series_name
@@ -294,21 +294,21 @@ async def handle_url(c, m):
 
 🎬 **{series_name}**
 🏝️ Season {season} • Episode {episode}
-{"🗄️ Channel: `" + str(_ch["id"]) + "`" if _ch else "👤 DM (no channel set for this anime)"}
+{"🗄️ Channel: `" + str(_ch["id"]) + "`" if _ch else "👤 No channel set — I'll send it to you here"}
 
 📥 **{message}**
 """))
                 return
             if "/series/" in url:
                 await msg.edit(font("""
-🧂 **AnimeSalt Series Detected!**
+🧂 **AnimeSalt series found!**
 
-🔍 Fetching series info...
+🔍 Getting the series info...
 """))
                 finder = AnimeSaltFinder(st)
                 title, last_season, latest_ep, eps = await finder.get_info(url)
                 if not title or not eps:
-                    return await msg.edit(font("❌ **Could not fetch series info**"))
+                    return await msg.edit(font("❌ **I could not read this anime's page**"))
                 ep_url = None
                 for s, e, u in eps:
                     if s == last_season and e == latest_ep:
@@ -319,7 +319,7 @@ async def handle_url(c, m):
                     last_season = eps[-1][0]
                     latest_ep = eps[-1][1]
                 if not ep_url:
-                    return await msg.edit(font("❌ **Could not find episode URL**"))
+                    return await msg.edit(font("❌ **I could not find the episode link**"))
                 task = Task(uid, cid, "episode", get_content_key(ep_url, title, latest_ep), ep_url)
                 task.series_name = title
                 task.season = last_season
@@ -339,26 +339,26 @@ async def handle_url(c, m):
 📥 **{message}**
 """))
                 return
-            return await msg.edit(font("❌ **Send an AnimeSalt episode or series link**"))
+            return await msg.edit(font("❌ **Please send an AnimeSalt episode or series link**"))
 
 
 
 
         if site_key == 'toono' and "/series/" in url:
             await msg.edit(font(f"""
-📺 **Toono Series Detected!**
+📺 **Toono series found!**
 
-🔍 Fetching series info...
+🔍 Getting the series info...
 """))
 
             f = Finder(st)
             title, last_season, latest_ep, eps = await f.get_info(url)
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("❌ **I could not read this anime's page**"))
 
             if not eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("❌ **No episodes here!**"))
 
 
             ep_url = None
@@ -389,7 +389,7 @@ async def handle_url(c, m):
 📥 **{message}**
 """))
             else:
-                await msg.edit(font("❌ **Could not find episode URL**"))
+                await msg.edit(font("❌ **I could not find the episode link**"))
             return
 
 
@@ -397,16 +397,16 @@ async def handle_url(c, m):
 
         if site_key == 'toono' and "/movies/" in url:
             await msg.edit(font(f"""
-🎥 **Toono Movie Detected!**
+🎥 **Toono movie found!**
 
-🔍 Fetching movie info...
+🔍 Getting the movie info...
 """))
 
             try:
                 response = await asyncio.to_thread(safe_request, url)
                 soup = BeautifulSoup(response.content, 'html.parser')
             except Exception as e:
-                return await msg.edit(font(f"❌ **Connection Error**\n\n🔄 Please try again"))
+                return await msg.edit(font(f"❌ **I could not connect**\n\n🔄 Please try again"))
 
             h1 = soup.find("h1")
             raw_title = h1.get_text(strip=True) if h1 else "Unknown Movie"
@@ -423,7 +423,7 @@ async def handle_url(c, m):
 🎥 **Toono Movie**
 
 🎬 **{title}**
-🍿 Type: Movie
+🍿 Movie
 
 📥 **{message}**
 """))
@@ -434,9 +434,9 @@ async def handle_url(c, m):
 
         if site_key == 'toono':
             await msg.edit(font(f"""
-🎌 **Toono Detected!**
+🎌 **Toono found!**
 
-🔍 Processing URL...
+🔍 Working on your link...
 """))
 
 
@@ -458,7 +458,7 @@ async def handle_url(c, m):
 🎌 **Toono**
 
 🎬 **{title}**
-📔 Episode: {latest_ep}
+📔 Episode {latest_ep}
 
 📥 **{message}**
 """))
@@ -486,7 +486,7 @@ async def handle_url(c, m):
 
             if "toono" in url_lower or "raretoons" in url_lower or "rareanimes" in url_lower:
 
-                await msg.edit(font("🔍 **Detecting as RareAnimes...**"))
+                await msg.edit(font("🔍 **Trying it as RareAnimes...**"))
 
                 finder = RareAnimesFinder(st)
                 result = await finder.get_info(url)
@@ -510,7 +510,7 @@ async def handle_url(c, m):
 🎭 **RareAnimes**
 
 🎬 **{title}**
-📔 Episode: {latest_ep}
+📔 Episode {latest_ep}
 
 📥 **{message}**
 """))
@@ -520,11 +520,11 @@ async def handle_url(c, m):
 
 
         await msg.edit(font(f"""
-❌ **Unknown URL Format**
+❌ **I don't know this kind of link**
 
 🔗 `{url[:50]}...`
 
-**Supported Sites:**
+**Links I can use:**
 🎌 Toono — toono.app/series/..., /episode/..., /movies/...
 🎭 RareAnimes — rareanimes.buzz/..., raretoonsindia.me/...
 🎬 AnimeDubHindi — animedubhindi.me/...
@@ -535,4 +535,4 @@ async def handle_url(c, m):
     except Exception as e:
         print(f"URL Error: {e}")
         traceback.print_exc()
-        await msg.edit(font(f"❌ **Error:** {str(e)[:100]}\n\n🔄 Please try again"))
+        await msg.edit(font(f"❌ **Something went wrong:** {str(e)[:100]}\n\n🔄 Please try again"))

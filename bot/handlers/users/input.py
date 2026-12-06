@@ -40,7 +40,7 @@ async def handle_text_input(c, m):
         wait_time = user_waiting_rename[uid]
         if time.time() - wait_time > 60:
             del user_waiting_rename[uid]
-            return await m.reply(font("❌ **Timeout!** Please try again."))
+            return await m.reply(font("**Time ran out.** Please try again."))
 
         del user_waiting_rename[uid]
 
@@ -48,7 +48,7 @@ async def handle_text_input(c, m):
         new_rules = [r.strip() for r in text.split(',') if r.strip()]
 
         if not new_rules:
-            return await m.reply(font("❌ **Invalid input!** Please provide text to remove."))
+            return await m.reply(font("**That text is not right.** Please type the text you want to remove."))
 
 
         if uid not in db.get('rename_rules', {}):
@@ -62,22 +62,22 @@ async def handle_text_input(c, m):
         rules_text = "\n".join([f"{i}. `{r}`" for i, r in enumerate(db['rename_rules'][uid], 1)])
 
         btns = kb([
-            [primary_btn(font("➕ Set Rename"), callback_data="rename_set")],
-            [danger_btn(font("🗑️ Remove Rename"), callback_data="rename_remove")],
-            [danger_btn(font("🧹 Cleanup All"), callback_data="rename_cleanup")],
-            [primary_btn(font("🔙 Back"), callback_data="help_user")]
+            [primary_btn(font("Set Rename"), callback_data="rename_set")],
+            [danger_btn(font("Remove Rename"), callback_data="rename_remove")],
+            [danger_btn(font("Cleanup All"), callback_data="rename_cleanup")],
+            [primary_btn(font("Back"), callback_data="help_user")]
         ])
 
         await m.reply(font(f"""
-✅ **Rename Rules Added!**
+**Rename rules added.**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📝 **YOUR REMOVE LIST**
+**Words to remove**
 ━━━━━━━━━━━━━━━━━━━━━━
 {rules_text}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📌 **Example:**
+**Example:**
 Before: `[RTI]_Naruto_Toono_Ep01.mp4`
 After:  `Naruto_Ep01.mp4`
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -91,7 +91,7 @@ After:  `Naruto_Ep01.mp4`
 
         if time.time() - wait_time > 60:
             del user_waiting_meta[uid]
-            return await m.reply(font("❌ **Timeout!** Please try again."))
+            return await m.reply(font("**Time ran out.** Please try again."))
 
         del user_waiting_meta[uid]
 
@@ -105,18 +105,18 @@ After:  `Naruto_Ep01.mp4`
         save_db()
 
         btns = kb([
-            [primary_btn(font("👀 Preview"), callback_data="meta_preview")],
-            [primary_btn(font("🔙 Back to Metadata"), callback_data="meta_menu")]
+            [primary_btn(font("Preview"), callback_data="meta_preview")],
+            [primary_btn(font("Back to Metadata"), callback_data="meta_menu")]
         ])
 
         await m.reply(font(f"""
-✅ **Tag Set Successfully!**
+**Tag saved.**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-🏷️ Tag: `{text}`
+Tag: `{text}`
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📋 **Will be applied to:**
+**It will be added to:**
 • Title: [{text}] Filename
 • Author: {text}
 • Artist: {text}
@@ -138,40 +138,40 @@ async def metadata_callback(c, q):
     data = q.data
 
     if not is_premium(uid):
-        return await q.answer(font("❌ Premium required!"), show_alert=True)
+        return await q.answer(font("Premium is needed for this."), show_alert=True)
 
     user_meta = db.get('metadata', {}).get(uid, {})
     current_tag = user_meta.get('tag', 'Not Set')
 
     if data == "meta_menu":
         btns = [
-            [primary_btn(font("🏷️ Set Tag"), callback_data="meta_set_tag")],
-            [primary_btn(font("👀 Preview"), callback_data="meta_preview")],
-            [danger_btn(font("🗑️ Reset"), callback_data="meta_reset")],
-            [primary_btn(font("🔙 Back"), callback_data="help_user")]
+            [primary_btn(font("Set Tag"), callback_data="meta_set_tag")],
+            [primary_btn(font("Preview"), callback_data="meta_preview")],
+            [danger_btn(font("Reset"), callback_data="meta_reset")],
+            [primary_btn(font("Back"), callback_data="help_user")]
         ]
 
         await q.message.edit(font(f"""
-🏷️ **METADATA EDITOR**
+**Metadata editor**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📝 **CURRENT TAG**
+**Your tag now**
 ━━━━━━━━━━━━━━━━━━━━━━
-🏷️ Tag: `{current_tag}`
+Tag: `{current_tag}`
 
 ━━━━━━━━━━━━━━━━━━━━━━
-ℹ️ **HOW IT WORKS**
+**How it works**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-Set your tag (e.g., `@YourChannel`)
+Set your tag (for example, `@YourChannel`)
 
-It will be applied to:
-• 📌 Title: [Tag] Filename
-• 👤 Author: Tag
-• 🎬 Artist: Tag
-• 📝 Comment: Tag
-• 💿 Album: Tag
-• 📺 Show: Tag
+It will be added to:
+• Title: [Tag] Filename
+• Author: Tag
+• Artist: Tag
+• Comment: Tag
+• Album: Tag
+• Show: Tag
 
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
@@ -179,64 +179,64 @@ It will be applied to:
     elif data == "meta_set_tag":
         user_waiting_meta[uid] = {'field': 'tag', 'time': time.time()}
 
-        btns = [[danger_btn(font("❌ Cancel"), callback_data="meta_menu")]]
+        btns = [[danger_btn(font("Cancel"), callback_data="meta_menu")]]
 
         await q.message.edit(font(f"""
-🏷️ **SET YOUR TAG**
+**Set your tag**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⏳ Send your tag within **60 seconds**
+Send your tag within **60 seconds**
 
-📌 **Examples:**
+**Examples:**
 • `YourChannel`
 • `YourName`
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⌛ **Waiting for your message...**
+**Waiting for your message...**
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
 
     elif data == "meta_preview":
         if current_tag == 'Not Set':
-            return await q.answer(font("❌ Set a tag first!"), show_alert=True)
+            return await q.answer(font("Please set a tag first."), show_alert=True)
 
-        btns = [[primary_btn(font("🔙 Back"), callback_data="meta_menu")]]
+        btns = [[primary_btn(font("Back"), callback_data="meta_menu")]]
 
         await q.message.edit(font(f"""
-👀 **METADATA PREVIEW**
+**Metadata preview**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📁 **Sample Filename:**
+**Sample file name:**
 `[{current_tag}] Naruto S01E05 720p.mkv`
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📋 **Metadata Applied:**
+**What will be added:**
 ━━━━━━━━━━━━━━━━━━━━━━
-📌 Title: `[{current_tag}] Naruto S01E05 720p`
-👤 Author: `{current_tag}`
-🎬 Artist: `{current_tag}`
-📝 Comment: `{current_tag}`
-💿 Album: `{current_tag}`
-📺 Show: `{current_tag}`
+Title: `[{current_tag}] Naruto S01E05 720p`
+Author: `{current_tag}`
+Artist: `{current_tag}`
+Comment: `{current_tag}`
+Album: `{current_tag}`
+Show: `{current_tag}`
 ━━━━━━━━━━━━━━━━━━━━━━
 
-ℹ️ Real Quality & Languages preserved!
+The real quality and languages stay the same.
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
 
     elif data == "meta_reset":
         btns = [
-            [danger_btn(font("✅ Yes, Reset"), callback_data="meta_reset_confirm")],
-            [danger_btn(font("❌ Cancel"), callback_data="meta_menu")]
+            [danger_btn(font("Yes, Reset"), callback_data="meta_reset_confirm")],
+            [danger_btn(font("Cancel"), callback_data="meta_menu")]
         ]
 
         await q.message.edit(font(f"""
-⚠️ **CONFIRM RESET**
+**Remove your tag?**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-Remove your metadata tag?
+Do you want to remove your metadata tag?
 
-Current Tag: `{current_tag}`
+Your tag now: `{current_tag}`
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
 
@@ -245,8 +245,8 @@ Current Tag: `{current_tag}`
             del db['metadata'][uid]
             save_db()
 
-        btns = [[primary_btn(font("🔙 Back"), callback_data="meta_menu")]]
-        await q.message.edit(font("✅ **Metadata Reset!**\n\nTag removed."), reply_markup=kb(btns))
+        btns = [[primary_btn(font("Back"), callback_data="meta_menu")]]
+        await q.message.edit(font("**Metadata cleared.**\n\nYour tag is removed."), reply_markup=kb(btns))
 
     await q.answer()
 

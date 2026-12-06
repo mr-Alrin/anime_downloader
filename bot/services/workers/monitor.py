@@ -193,12 +193,12 @@ async def monitor():
                             await bot.send_message(
                                 s['chat_id'],
                                 font(f"""
-🔔 **NEW EPISODES!**
+🔔 **Fresh Episodes Are Here!**
 
 📺 **{title}** • Season {new_season}
 🎬 Episodes: {ep_list_str} ({len(new_episodes)} new)
 
-⏳ Download starting in {_delay_text}...
+⏳ Grabbing them in {_delay_text}...
 """)
                             )
                         except Exception as e:
@@ -245,7 +245,7 @@ async def monitor():
                                     user_task.episode_data = ep_data
 
                                 user_st = Status(bot, sub['chat_id'])
-                                await user_st.create(font(f"📥 **Downloading Episode {ep_num}...**"))
+                                await user_st.create(font(f"📥 **Getting Episode {ep_num}...**"))
                                 add_to_queue('single', user_task, user_st)
                                 await asyncio.sleep(2)
                             except Exception as e:

@@ -21,7 +21,7 @@ async def rename_callback(c, q):
     data = q.data
 
     if not is_premium(uid):
-        return await q.answer(font("❌ Premium required!"), show_alert=True)
+        return await q.answer(font("❌ You need premium for this!"), show_alert=True)
 
     if data == "rename_menu":
         rules = db.get('rename_rules', {}).get(uid, [])
@@ -30,25 +30,25 @@ async def rename_callback(c, q):
             for i, rule in enumerate(rules, 1):
                 rules_text += f"{i}. `{rule}`\n"
         else:
-            rules_text = "No rules set"
+            rules_text = "You have no rules yet"
 
-        btns = [[primary_btn(font("➕ Set Rename"), callback_data="rename_set")]]
+        btns = [[primary_btn(font("➕ Add Rule"), callback_data="rename_set")]]
         if rules:
-            btns.append([danger_btn(font("🗑️ Remove Rename"), callback_data="rename_remove")])
-            btns.append([danger_btn(font("🧹 Cleanup All"), callback_data="rename_cleanup")])
+            btns.append([danger_btn(font("🗑️ Remove Rule"), callback_data="rename_remove")])
+            btns.append([danger_btn(font("🧹 Remove All"), callback_data="rename_cleanup")])
         btns.append([primary_btn(font("🔙 Back"), callback_data="help_user")])
 
         await q.message.edit(font(f"""
-✏️ **RENAME SYSTEM**
+✏️ **CLEAN UP FILE NAMES**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📝 **REMOVE UNWANTED TEXT**
+📝 **TAKE OUT EXTRA WORDS**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-This feature removes unwanted text/tags
-from your video filenames.
+This takes out extra words and tags
+from your video file names.
 
-📌 **Examples:**
+📌 **For example:**
 • Raretoonindia
 • [RTI], [Toono]
 • Hindinamedub, Toonworld4all
@@ -59,7 +59,7 @@ from your video filenames.
 {rules_text}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-💡 Separate multiple with comma (,)
+💡 To remove more than one, put a comma (,) between them
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
 
@@ -69,14 +69,14 @@ from your video filenames.
         btns = [[danger_btn(font("❌ Cancel"), callback_data="rename_menu")]]
 
         await q.message.edit(font(f"""
-✏️ **SET RENAME RULES**
+✏️ **ADD A RULE**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⏳ Send text to remove within **60 seconds**
+⏳ Send the words to take out within **60 seconds**
 
-📌 **Format Examples:**
-• Single: `Raretoonindia`
-• Multiple: `[RTI], Toono, Hindinamedub`
+📌 **How to send them:**
+• One word: `Raretoonindia`
+• More than one: `[RTI], Toono, Hindinamedub`
 • Tags: `[Toonworld4all], [HindiDub]`
 
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -87,7 +87,7 @@ from your video filenames.
     elif data == "rename_remove":
         rules = db.get('rename_rules', {}).get(uid, [])
         if not rules:
-            return await q.answer(font("❌ No rules to remove!"), show_alert=True)
+            return await q.answer(font("❌ There is nothing to remove!"), show_alert=True)
 
         btns = []
         for i, rule in enumerate(rules, 1):
@@ -95,13 +95,13 @@ from your video filenames.
         btns.append([primary_btn(font("🔙 Back"), callback_data="rename_menu")])
 
         await q.message.edit(font(f"""
-🗑️ **SELECT TO REMOVE**
+🗑️ **PICK ONE TO REMOVE**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📝 **YOUR REMOVE LIST**
+📝 **WORDS YOU REMOVE**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-Click to remove specific rule:
+Tap one to take it off:
 """), reply_markup=kb(btns))
 
     elif data.startswith("rename_del_"):
@@ -114,10 +114,10 @@ Click to remove specific rule:
                 db['rename_rules'][uid] = []
             db['rename_rules'][uid] = rules
             save_db()
-            await q.answer(font(f"✅ Removed: {removed}"), show_alert=True)
+            await q.answer(font(f"✅ Took off: {removed}"), show_alert=True)
 
         btns = [[primary_btn(font("🔙 Back"), callback_data="rename_menu")]]
-        await q.message.edit(font("✅ **Rule Removed!**\n\nClick back to see updated list."), reply_markup=kb(btns))
+        await q.message.edit(font("✅ **Rule taken off!**\n\nTap back to see the new list."), reply_markup=kb(btns))
 
     elif data == "rename_cleanup":
         btns = [
@@ -128,11 +128,11 @@ Click to remove specific rule:
         rules_count = len(db.get('rename_rules', {}).get(uid, []))
 
         await q.message.edit(font(f"""
-⚠️ **CONFIRM CLEANUP**
+⚠️ **REMOVE THEM ALL?**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-Are you sure you want to remove
-**ALL** rename rules?
+Are you sure you want to take off
+**ALL** your rename rules?
 
 📝 **Rules to delete:** {rules_count}
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -144,6 +144,6 @@ Are you sure you want to remove
             save_db()
 
         btns = [[primary_btn(font("🔙 Back"), callback_data="rename_menu")]]
-        await q.message.edit(font("✅ **All Rules Deleted!**"), reply_markup=kb(btns))
+        await q.message.edit(font("✅ **All rules are gone!**"), reply_markup=kb(btns))
 
     await q.answer()

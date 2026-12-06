@@ -82,7 +82,7 @@ class Uploader(ChannelUploadMixin):
 
             batch_line = ""
             if self.task.batch_mode:
-                batch_line = f"\n📑 Batch: Episode {self.task.current_episode}/{self.task.total_episodes}"
+                batch_line = f"\n📑 Batch: Episode {self.task.current_episode} of {self.task.total_episodes}"
 
 
             dm_icon = "✅" if self.dm_done else "⏳"
@@ -97,14 +97,14 @@ class Uploader(ChannelUploadMixin):
                 else:
                     channel_line = "\n🗄️ Channel: ❌"
             else:
-                channel_line = "\n🗄️ Channel: ➖ (Not Set)"
+                channel_line = "\n🗄️ Channel: ➖ (No channel)"
 
 
             if self.is_uploading_to_channel:
-                upload_header = "📤 **Uploading to Channel...**"
+                upload_header = "📤 **Sending To The Channel...**"
                 target_line = f"🗄️ → {self.channel_name}"
             else:
-                upload_header = "📤 **Uploading to DM...**"
+                upload_header = "📤 **Sending To Your DM...**"
                 target_line = "👤 → Your DM"
 
             await self.st.update(font(f"""
@@ -112,14 +112,14 @@ class Uploader(ChannelUploadMixin):
 
 🎬 **{self.name}** • S{self.current_season} Ep {self.current_episode}
 🎥 {self.current_quality} • 🎙️ {self.current_language}
-👤 DM: {dm_icon}{channel_line}
+👤 Your DM: {dm_icon}{channel_line}
 
 {bar} **{pct:.1f}%**
 📦 {fmt_bytes(cur)} / {fmt_bytes(tot)} • ⚡ {fmt_bytes(spd)}/s • ⏱️ {fmt_time(eta)}
 
-📊 Quality {self.num}/{self.total} | {target_line}{batch_line}
+📊 File {self.num} of {self.total} | {target_line}{batch_line}
 
-❌ Cancel: `/cancel {self.task.cancel_id}`
+❌ Stop it: `/cancel {self.task.cancel_id}`
 """))
             self.last = now
 

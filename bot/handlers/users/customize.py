@@ -14,8 +14,8 @@ async def cmd_thum(c, m):
     uid = m.from_user.id
     r = m.reply_to_message
     if not await premium_check(m): return
-    if not r or not r.photo: return await m.reply(font("❌ Reply to image"))
-    if len(m.command) < 2: return await m.reply(font("❌ `/thum Name`"))
+    if not r or not r.photo: return await m.reply(font("Please reply to an image."))
+    if len(m.command) < 2: return await m.reply(font("Please use: `/thum Name`"))
     name = " ".join(m.command[1:])
     if uid not in db['thumbnails']: db['thumbnails'][uid] = {}
     if 'thumb_last_used' not in db: db['thumb_last_used'] = {}
@@ -24,7 +24,7 @@ async def cmd_thum(c, m):
     db['thumbnails'][uid][name] = r.photo.file_id
     db['thumb_last_used'][uid][name] = time.time()
     save_db()
-    await m.reply(font(f"✅ Thumbnail set: **{name}**"))
+    await m.reply(font(f"Thumbnail saved for **{name}**"))
 
 @bot.on_message(filters.command("seethum"))
 async def cmd_seethum(c, m):
@@ -33,7 +33,7 @@ async def cmd_seethum(c, m):
         return
 
     if uid not in db['thumbnails'] or not db['thumbnails'][uid]:
-        return await m.reply(font("🖼️ **No thumbnails saved!**\n\nUse `/thum AnimeName` (reply to image) to set."))
+        return await m.reply(font("**You have no saved thumbnails yet.**\n\nReply to an image with `/thum AnimeName` to save one."))
 
     user_thumbs = db['thumbnails'][uid]
 
@@ -48,11 +48,11 @@ async def cmd_seethum(c, m):
                 await c.send_photo(
                     m.chat.id,
                     thumb_id,
-                    caption=font(f"🖼️ **Thumbnail:** {search_name}")
+                    caption=font(f"**Thumbnail:** {search_name}")
                 )
                 return
             except Exception as e:
-                return await m.reply(font(f"❌ Failed to send: {str(e)[:50]}"))
+                return await m.reply(font(f"I could not send it: {str(e)[:50]}"))
 
 
         best_match, similarity = fuzzy(search_name, user_thumbs.keys(), t=0.5)
@@ -62,21 +62,21 @@ async def cmd_seethum(c, m):
                 await c.send_photo(
                     m.chat.id,
                     thumb_id,
-                    caption=font(f"🖼️ **Thumbnail:** {best_match}\n\n💡 Searched: `{search_name}` ({similarity}% match)")
+                    caption=font(f"**Thumbnail:** {best_match}\n\nYou searched for: `{search_name}` ({similarity}% match)")
                 )
                 return
             except Exception as e:
-                return await m.reply(font(f"❌ Failed to send: {str(e)[:50]}"))
+                return await m.reply(font(f"I could not send it: {str(e)[:50]}"))
 
-        return await m.reply(font(f"❌ **Thumbnail not found:** `{search_name}`\n\nUse `/seethum` to see all thumbnails."))
+        return await m.reply(font(f"**No thumbnail for:** `{search_name}`\n\nUse `/seethum` to see all of them."))
 
 
-    t = "🖼️ **Your Thumbnails:**\n\n"
+    t = "**Your thumbnails:**\n\n"
     for i, name in enumerate(user_thumbs.keys(), 1):
         t += f"{i}. `{name}`\n"
 
-    t += f"\n📊 **Total:** {len(user_thumbs)}"
-    t += f"\n\n💡 View: `/seethum AnimeName` • Delete: `/delthum AnimeName`"
+    t += f"\n**Total:** {len(user_thumbs)}"
+    t += f"\n\nTo see one: `/seethum AnimeName` • To delete one: `/delthum AnimeName`"
 
     await m.reply(font(t))
 
@@ -84,23 +84,23 @@ async def cmd_seethum(c, m):
 async def cmd_delthum(c, m):
     uid = m.from_user.id
     if not await premium_check(m): return
-    if len(m.command) < 2: return await m.reply(font("❌ `/delthum Name`"))
+    if len(m.command) < 2: return await m.reply(font("Please use: `/delthum Name`"))
     name = " ".join(m.command[1:])
     if uid not in db['thumbnails'] or name not in db['thumbnails'][uid]:
-        return await m.reply(font("❌ Not found"))
+        return await m.reply(font("That thumbnail was not found."))
     del db['thumbnails'][uid][name]
     if uid in db.get('thumb_last_used', {}) and name in db['thumb_last_used'][uid]:
         del db['thumb_last_used'][uid][name]
     save_db()
-    await m.reply(font(f"🗑️ Deleted: **{name}**"))
+    await m.reply(font(f"Deleted: **{name}**"))
 
 
 
 
 
-CAPTION_GUIDE = """📋 **CUSTOM CAPTION GUIDE**
+CAPTION_GUIDE = """**Your caption guide**
 
-🏷️ **FORMATTING TAGS**
+**Text styles**
 `[B]`  → **Bold**
 `[T]`  → _Italic_
 `[M]`  → `Monospace`
@@ -108,7 +108,7 @@ CAPTION_GUIDE = """📋 **CUSTOM CAPTION GUIDE**
 `[S]`  → ~~Strikethrough~~
 `[SP]` → ||Spoiler||
 
-🔗 **VARIABLES**
+**Details you can add**
 `{f}`  → Filename
 `{s}`  → Season Number
 `{e}`  → Episode Number
@@ -117,14 +117,14 @@ CAPTION_GUIDE = """📋 **CUSTOM CAPTION GUIDE**
 `{sz}` → File Size
 `{d}`  → Duration
 
-✨ **TAG COMBINATIONS**
+**Style combinations**
 `[B+T]` → Bold + Italic
 `[B+S]` → Bold + Strike
 `[B+T+SP]` → Bold + Italic + Spoiler
 `[B]` → Bold
 `[SP+T]` → Spoiler + Italic
 
-📝 **EXAMPLE TEMPLATE**
+**Example**
 <code>/setcaption [B]🎬 {f}
 ╭━━━━━━━━━━━━━━━━━━━╮
 │ 🏝️ Season: {s}
@@ -136,12 +136,12 @@ CAPTION_GUIDE = """📋 **CUSTOM CAPTION GUIDE**
 ╰━━━━━━━━━━━━━━━━━━━╯
 🔰 Join Channel</code>
 
-📌 **HOW IT WORKS**
-• Tag starts styling from its position
-• Next tag stops previous style
-• Variables auto-replace with data
+**How it works**
+• A tag starts its style from where it sits
+• The next tag stops the last style
+• The details fill in on their own
 
-💡 **AUTO-CORRECT**
+**Auto-fix**
 `[b]` → `[B]`
 `[bt]` → `[B+T]`
 """
@@ -192,7 +192,7 @@ async def cmd_setcaption(c, m):
 
     auto_correct_note = ""
     if corrected != template:
-        auto_correct_note = "\n🔧 **Auto-Corrected Tags**"
+        auto_correct_note = "\nTags were fixed for you."
 
 
     try:
@@ -226,48 +226,48 @@ async def cmd_setcaption(c, m):
 
 
     try:
-        await m.reply(font(f"""✅ **Caption Template Saved!**{auto_correct_note}
+        await m.reply(font(f"""**Caption saved.**{auto_correct_note}
 
-📝 **TEMPLATE**
+**Your template**
 {code_start}
 {corrected}
 {code_end}
 
-👀 **PREVIEW**
+**Preview**
 {preview_styled}
 
-💡 /seecaption | /delcaption
+See it: /seecaption | Remove it: /delcaption
 """), parse_mode=enums.ParseMode.HTML, disable_web_page_preview=True)
     except Exception as e:
 
         print(f"HTML parse error: {e}, trying Markdown")
 
         try:
-            await m.reply(font(f"""✅ **Caption Template Saved!**{auto_correct_note}
+            await m.reply(font(f"""**Caption saved.**{auto_correct_note}
 
-📝 **TEMPLATE**
+**Your template**
 {code_start}
 {corrected}
 {code_end}
 
-👀 **PREVIEW**
+**Preview**
 {preview_styled}
 
-💡 /seecaption | /delcaption
+See it: /seecaption | Remove it: /delcaption
 """), parse_mode=enums.ParseMode.MARKDOWN, disable_web_page_preview=True)
         except:
 
-            await m.reply(font(f"""✅ Caption Template Saved!{auto_correct_note}
+            await m.reply(font(f"""**Caption saved.**{auto_correct_note}
 
-📝 TEMPLATE
+TEMPLATE
 {code_start}
 {corrected}
 {code_end}
 
-👀 PREVIEW
+PREVIEW
 {preview_styled}
 
-💡 /seecaption | /delcaption
+See it: /seecaption | Remove it: /delcaption
 """), disable_web_page_preview=True)
 
 @bot.on_message(filters.command("seecaption"))
@@ -278,9 +278,9 @@ async def cmd_seecaption(c, m):
 
 
     if uid not in db.get('captions', {}):
-        return await m.reply(font("""ℹ️ **No Custom Caption Set**
+        return await m.reply(font("""**No custom caption yet**
 
-You're using the default caption format. Set one with /setcaption.
+You are using the normal caption. Set your own with /setcaption.
 """))
 
 
@@ -318,46 +318,46 @@ You're using the default caption format. Set one with /setcaption.
 
 
     try:
-        await m.reply(font(f"""📋 **YOUR CUSTOM CAPTION**
+        await m.reply(font(f"""**Your custom caption**
 
-📝 **TEMPLATE**
+**Your template**
 {code_start}
 {template}
 {code_end}
 
-👀 **PREVIEW**
+**Preview**
 {preview_styled}
 
-💡 /setcaption | /delcaption
+Change it: /setcaption | Remove it: /delcaption
 """), parse_mode=enums.ParseMode.HTML, disable_web_page_preview=True)
     except Exception as e:
         print(f"HTML failed: {e}, trying Markdown")
 
         try:
-            await m.reply(font(f"""📋 **YOUR CUSTOM CAPTION**
+            await m.reply(font(f"""**Your custom caption**
 
-📝 **TEMPLATE**
+**Your template**
 {code_start}
 {template}
 {code_end}
 
-👀 **PREVIEW**
+**Preview**
 {preview_styled}
 
-💡 /setcaption | /delcaption
+Change it: /setcaption | Remove it: /delcaption
 """), parse_mode=enums.ParseMode.MARKDOWN, disable_web_page_preview=True)
         except:
-            await m.reply(font(f"""📋 YOUR CUSTOM CAPTION
+            await m.reply(font(f"""**Your custom caption**
 
-📝 TEMPLATE
+TEMPLATE
 {code_start}
 {template}
 {code_end}
 
-👀 PREVIEW
+PREVIEW
 {preview_styled}
 
-💡 /setcaption | /delcaption
+Change it: /setcaption | Remove it: /delcaption
 """), disable_web_page_preview=True)
 
 @bot.on_message(filters.command("delcaption"))
@@ -367,15 +367,15 @@ async def cmd_delcaption(c, m):
         return
 
     if uid not in db.get('captions', {}):
-        return await m.reply(font("""ℹ️ **No Custom Caption!**
+        return await m.reply(font("""**No custom caption to remove.**
 
-You're already using the default caption format.
+You are already using the normal caption.
 """))
 
     del db['captions'][uid]
     save_db()
 
-    await m.reply(font("""✅ **Custom Caption Deleted!**
+    await m.reply(font("""**Custom caption removed.**
 
-Now using the default caption format.
+You are now using the normal caption.
 """))

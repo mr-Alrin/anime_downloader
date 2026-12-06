@@ -105,8 +105,8 @@ def _nav_kb(main_row=None, back=True, home=False, help_btn=False, close=True):
 
 async def _home_screen(c, m):
     text = font(_screen(
-        "Anime Auto Downloader",
-        "Welcome back.\n\nUse /anime to search and download.\nUse /help for all commands.",
+        "Anime Downloader",
+        "Good to see you again.\n\nFind an anime with /anime and grab its episodes.\nSee /help for everything else.",
     ))
     photo_msg = await send_screen(c, m.chat.id, text, reply_markup=get_help_buttons(m.from_user.id))
     return photo_msg
@@ -157,10 +157,10 @@ async def _ask_season(c, chat_id, uid):
     seasons = sess.get("seasons") or []
     season_text = ", ".join(f"`{s}`" for s in seasons) if seasons else "`1`"
     text = font(_screen(
-        "Season",
-        f"Anime: `{sess['title']}`\n\n"
-        f"Seasons: {season_text}\n\n"
-        "Tap a season, or send the number.",
+        "Pick a Season",
+        f"Show: `{sess['title']}`\n\n"
+        f"Seasons here: {season_text}\n\n"
+        "Tap one, or just type its number.",
     ))
     # Season buttons (tap instead of typing) — the text-input path kept
     # breaking, so buttons are the primary way now.
@@ -184,11 +184,11 @@ async def _ask_episodes(c, chat_id, uid):
     hi = max(eps) if eps else 10
     ep_range = f"`{lo} - {hi}`"
     text = font(_screen(
-        "Episodes",
-        f"Anime: `{sess['title']}`\n"
+        "Pick Episodes",
+        f"Show: `{sess['title']}`\n"
         f"Season: `{season}`\n\n"
-        f"Available: {ep_range}\n\n"
-        "Tap a range, or send a number/range like `1 - 10`.",
+        f"You can get: {ep_range}\n\n"
+        "Tap a range, or type a number or a range like `1 - 10`.",
     ))
     # Quick-pick buttons (all within the 25-episode cap) so the flow does
     # not depend on the text-input path.
@@ -216,8 +216,8 @@ async def _ask_episodes(c, chat_id, uid):
         try:
             await c.send_message(
                 chat_id,
-                f"Episodes — {sess['title']} Season {season}: "
-                f"send the episode number or range like 1 - 10.",
+                f"Episodes for {sess['title']}, Season {season}: "
+                f"type an episode number or a range like 1 - 10.",
             )
         except Exception as e:
             print(f"   ❌ Anime episodes plain-text fallback failed: {e}")
@@ -227,10 +227,10 @@ async def _pick_candidate(c, m, uid, idx):
     """User picked a search candidate — load its episodes, ask season."""
     sess = anime_sessions.get(uid)
     if not sess or sess.get("stage") != "pick":
-        return await m.reply(font("Session expired. Send /anime again."))
+        return await m.reply(font("This chat timed out. Send /anime to start over."))
     cands = sess.get("candidates") or []
     if idx < 0 or idx >= len(cands):
-        return await m.reply(font("Invalid pick. Send /anime again."))
+        return await m.reply(font("That choice did not work. Send /anime to start over."))
     cand = cands[idx]
     sess["picked"] = cand
     sess["title"] = cand["title"]
@@ -247,8 +247,8 @@ async def _pick_candidate(c, m, uid, idx):
     if not title or not eps:
         anime_sessions.pop(uid, None)
         return await send_screen(c, m.chat.id, font(_screen(
-            "Not Found",
-            f"Could not load episodes for `{cand['title']}`.\n\nTry another anime.",
+            "Nothing Found",
+            f"I could not open the episodes for `{cand['title']}`.\n\nPlease try a different anime.",
         )), reply_markup=_nav_kb())
     sess["title"] = title
     sess["eps"] = eps
@@ -280,15 +280,15 @@ async def _queue_anime_download(c, m, uid):
 
     if not download_eps:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Not Found",
-            f"No episodes `{start_ep} - {end_ep}` for `{title}` S`{season}`.",
+            "Nothing Found",
+            f"I found no episodes `{start_ep} - {end_ep}` for `{title}` S`{season}`.",
         )), reply_markup=_nav_kb())
 
     channel = anime_channel(slug, user_id=uid)
     channel_only = bool(channel)
     st = Status(c, m.chat.id)
     try:
-        await st.create(font(f"Downloading `{title}` S`{season}`..."))
+        await st.create(font(f"Getting `{title}` S`{season}`..."))
         if len(download_eps) == 1:
             s, ep, url = download_eps[0]
             task = Task(uid, m.chat.id, "episode", f"anime_{slug}_s{s}e{ep}", url)
@@ -320,20 +320,20 @@ async def _queue_anime_download(c, m, uid):
         print(f"   ❌ Anime queue error: {e}")
         traceback.print_exc()
         return await send_screen(c, m.chat.id, font(_screen(
-            "Error",
-            f"Could not queue `{title}`.\n\n`{str(e)[:80]}`",
+            "Something Went Wrong",
+            f"I could not add `{title}` to the queue.\n\n`{str(e)[:80]}`",
         )), reply_markup=_nav_kb())
 
     missing_msg = ""
     if missing:
-        missing_msg = f"\n\nMissing: `{', '.join(map(str, missing))}`"
-    dest = f"Channel: `{channel['id']}`" if channel else "DM"
+        missing_msg = f"\n\nNot available: `{', '.join(map(str, missing))}`"
+    dest = f"Channel: `{channel['id']}`" if channel else "Your DM"
     text = font(_screen(
-        "Queued",
-        f"Anime: `{title}`\n"
+        "Added to Queue",
+        f"Show: `{title}`\n"
         f"Season: `{season}` • Episodes: {ep_text}\n"
         f"Found: `{len(download_eps)}` episode(s){missing_msg}\n\n"
-        f"To: {dest}\n\n"
+        f"Going to: {dest}\n\n"
         f"{msg}",
     ))
     await send_screen(c, m.chat.id, text, reply_markup=_nav_kb())
@@ -343,17 +343,17 @@ async def _queue_anime_download(c, m, uid):
 async def cmd_anime(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if not await cooldown_check(m):
         return
     if not _dm_only(m):
-        return await m.reply(font("Use this command in DM."))
+        return await m.reply(font("Please use this command in a private chat."))
     if len(m.command) < 2:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Anime Search",
-            "Send the anime name.\n\nExample: `/anime black clover`",
+            "Find an Anime",
+            "Type the name of the anime.\n\nFor example: `/anime black clover`",
         )), reply_markup=_nav_kb())
 
     query = " ".join(m.command[1:]).strip()
@@ -366,8 +366,8 @@ async def cmd_anime(c, m):
 
     if not candidates:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Not Found",
-            f"No match for `{query}`.\n\nCheck the spelling and try again.",
+            "Nothing Found",
+            f"No results for `{query}`.\n\nPlease check the spelling and try once more.",
         )), reply_markup=_nav_kb())
 
     anime_sessions[uid] = {
@@ -388,8 +388,8 @@ async def cmd_anime(c, m):
         label = cand["title"][:28]
         rows.append([primary_btn(font(label), callback_data=f"anime_pick:{i}")])
     text = font(_screen(
-        "Pick Anime",
-        f"Found `{len(candidates)}` matches for `{query}`.\n\nPick one:",
+        "Choose an Anime",
+        f"I found `{len(candidates)}` results for `{query}`.\n\nChoose one:",
     ))
     await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [_nav_row()]))
 
@@ -398,26 +398,26 @@ async def cmd_anime(c, m):
 async def cmd_set_channel(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if len(m.command) < 3:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Set Channel",
-            "Use: `/set_channel -100123456789 anime name`\n\n"
-            "Example: `/set_channel -100123456789 black clover`",
+            "Link a Channel",
+            "Type it like this: `/set_channel -100123456789 anime name`\n\n"
+            "For example: `/set_channel -100123456789 black clover`",
         )), reply_markup=_nav_kb())
     channel_id = _parse_channel_id(m.command[1])
     if channel_id is None:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Set Channel",
-            "Channel id must be a number.\n\n"
-            "Example: `/set_channel -100123456789 black clover`",
+            "Link a Channel",
+            "The channel id has to be a number.\n\n"
+            "For example: `/set_channel -100123456789 black clover`",
         )), reply_markup=_nav_kb())
     name = " ".join(m.command[2:]).strip()
     slug = normalize_slug(name)
     if not slug:
-        return await m.reply(font("Send an anime name."))
+        return await m.reply(font("Please type an anime name."))
     # 6 Dec 2026 — big bug found by user: /set_channel used to say
     # "CHANNEL SET" even when the bot was never added to the channel
     # (e.g. Ranma channel, no admin), so uploads silently fell back
@@ -430,24 +430,24 @@ async def cmd_set_channel(c, m):
         _status = getattr(_status, "value", _status) if _status is not None else None
         if str(_status).lower() not in ("administrator", "owner", "creator"):
             return await send_screen(c, m.chat.id, font(_screen(
-                "Bot Is Not Admin",
+                "Bot Needs Admin Rights",
                 f"Channel: `{channel_id}`\n\n"
-                "Bot is in the channel but NOT an admin, so it cannot post there.\n\n"
-                "Make the bot an admin first, then send this command again.",
+                "The bot is in the channel, but it is not an admin, so it cannot post there.\n\n"
+                "Please make it an admin first, then send this command again.",
             )), reply_markup=_nav_kb())
     except Exception as _e:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Cannot Reach Channel",
+            "Cannot Open Channel",
             f"Channel: `{channel_id}`\n\n"
-            "Bot is not in this channel (or the ID is wrong).\n\n"
-            "Add the bot to the channel and make it admin, then send this command again.",
+            "The bot is not in this channel, or the id is wrong.\n\n"
+            "Please add the bot to the channel and make it an admin, then send this command again.",
         )), reply_markup=_nav_kb())
     set_anime_channel(slug, channel_id, name, set_by=uid)
     await send_screen(c, m.chat.id, font(_screen(
-        "Channel Set",
-        f"Channel set for `{name}`\n\n"
+        "Channel Linked",
+        f"Linked for `{name}`\n\n"
         f"Channel: `{channel_id}`\n\n"
-        "Downloads for this anime go there.",
+        "New downloads for this anime will go there.",
     )), reply_markup=_nav_kb())
 
 
@@ -455,25 +455,25 @@ async def cmd_set_channel(c, m):
 async def cmd_set_thumb(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if not _dm_only(m):
-        return await m.reply(font("Use this command in DM."))
+        return await m.reply(font("Please use this command in a private chat."))
     if len(m.command) < 2:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Set Thumbnail",
-            "Use: `/set_thumb anime name`\n\n"
-            "Example: `/set_thumb black clover`",
+            "Add a Thumbnail",
+            "Type it like this: `/set_thumb anime name`\n\n"
+            "For example: `/set_thumb black clover`",
         )), reply_markup=_nav_kb())
     name = " ".join(m.command[1:]).strip()
     slug = normalize_slug(name)
     if not slug:
-        return await m.reply(font("Send an anime name."))
+        return await m.reply(font("Please type an anime name."))
     user_waiting_thumb[uid] = {"slug": slug, "name": name, "time": time.time()}
     await send_screen(c, m.chat.id, font(_screen(
-        "Set Thumbnail",
-        f"Anime: `{name}`\n\nSend the image.",
+        "Add a Thumbnail",
+        f"Anime: `{name}`\n\nNow send the image.",
     )), reply_markup=_nav_kb())
 
 
@@ -481,17 +481,17 @@ async def cmd_set_thumb(c, m):
 async def cmd_set_monitor(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if not await cooldown_check(m):
         return
     if not _dm_only(m):
-        return await m.reply(font("Use this command in DM."))
+        return await m.reply(font("Please use this command in a private chat."))
     if len(m.command) < 2:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Set Monitor",
-            "Send the anime name.\n\nExample: `/set_monitor mob psycho`",
+            "Watch an Anime",
+            "Type the anime name.\n\nFor example: `/set_monitor mob psycho`",
         )), reply_markup=_nav_kb())
     query = " ".join(m.command[1:]).strip()
     update_cooldown(uid)
@@ -502,8 +502,8 @@ async def cmd_set_monitor(c, m):
         candidates = []
     if not candidates:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Not Found",
-            f"No match for `{query}`.\n\nCheck the spelling and try again.",
+            "Nothing Found",
+            f"No results for `{query}`.\n\nPlease check the spelling and try once more.",
         )), reply_markup=_nav_kb())
     anime_sessions[uid] = {
         "mode": "monitor",
@@ -520,8 +520,8 @@ async def cmd_set_monitor(c, m):
         label = cand["title"][:28]
         rows.append([primary_btn(font(label), callback_data=f"anime_pick:{i}")])
     text = font(_screen(
-        "Pick Anime",
-        f"Found `{len(candidates)}` matches for `{query}`.\n\nPick one to monitor:",
+        "Choose an Anime",
+        f"I found `{len(candidates)}` results for `{query}`.\n\nChoose one to watch:",
     ))
     await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [_nav_row()]))
 
@@ -530,10 +530,10 @@ async def _pick_monitor_candidate(c, m, uid, idx):
     """User picked a series to monitor — create the multi-source entry."""
     sess = anime_sessions.pop(uid, None)
     if not sess or sess.get("stage") != "pick":
-        return await m.reply(font("Session expired. Send /set_monitor again."))
+        return await m.reply(font("This chat timed out. Send /set_monitor to start over."))
     cands = sess.get("candidates") or []
     if idx < 0 or idx >= len(cands):
-        return await m.reply(font("Invalid pick. Send /set_monitor again."))
+        return await m.reply(font("That choice did not work. Send /set_monitor to start over."))
     cand = cands[idx]
     slug = cand["slug"]
     try:
@@ -547,8 +547,8 @@ async def _pick_monitor_candidate(c, m, uid, idx):
         title = cand["title"]
     if not eps:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Not Found",
-            f"Could not load episodes for `{title}`.\n\nTry another anime.",
+            "Nothing Found",
+            f"I could not open the episodes for `{title}`.\n\nPlease try a different anime.",
         )), reply_markup=_nav_kb())
 
     key = f"multi_{slug}"
@@ -556,8 +556,8 @@ async def _pick_monitor_candidate(c, m, uid, idx):
     for k, d in db.get("monitored", {}).items():
         if k == key and any(s.get("user_id") == uid for s in d.get("subscribers", [])):
             return await send_screen(c, m.chat.id, font(_screen(
-                "Already Monitoring",
-                f"Anime: `{title}`\n\nYou are already monitoring it.",
+                "Already Watching",
+                f"Show: `{title}`\n\nYou are already watching it.",
             )), reply_markup=_nav_kb())
 
     db["monitored"][key] = {
@@ -581,11 +581,11 @@ async def _pick_monitor_candidate(c, m, uid, idx):
     channel = anime_channel(slug, user_id=uid)
     dest = f"Channel: `{channel['id']}`" if channel else "Your DM"
     await send_screen(c, m.chat.id, font(_screen(
-        "Monitoring",
-        f"Anime: `{title}`\n"
+        "Now Watching",
+        f"Show: `{title}`\n"
         f"Latest: Season `{last_season or 1}` Ep `{latest_ep or 0}`\n\n"
-        "Watching Toono, RareAnimes and AnimeSalt.\n"
-        f"New episodes go to: {dest}",
+        "I will check Toono, RareAnimes and AnimeSalt.\n"
+        f"New episodes will go to: {dest}",
     )), reply_markup=_nav_kb())
 
 
@@ -593,27 +593,27 @@ async def _pick_monitor_candidate(c, m, uid, idx):
 async def cmd_set_rename(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if not _dm_only(m):
-        return await m.reply(font("Use this command in DM."))
+        return await m.reply(font("Please use this command in a private chat."))
     if len(m.command) < 2:
         return await send_screen(c, m.chat.id, font(_screen(
-            "Set Rename",
-            "Use: `/set_rename anime name`\n\n"
-            "Example: `/set_rename black clover`",
+            "Set a New Name",
+            "Type it like this: `/set_rename anime name`\n\n"
+            "For example: `/set_rename black clover`",
         )), reply_markup=_nav_kb())
     name = " ".join(m.command[1:]).strip()
     slug = normalize_slug(name)
     if not slug:
-        return await m.reply(font("Send an anime name."))
+        return await m.reply(font("Please type an anime name."))
     user_waiting_rename_template[uid] = {"slug": slug, "name": name, "time": time.time()}
     await send_screen(c, m.chat.id, font(_screen(
-        "Set Rename",
+        "Set a New Name",
         f"Anime: `{name}`\n\n"
-        "Send the new rename text.\n\n"
-        "Use `{season}` `{episode}` `{quality}` `{audio}`.",
+        "Send the new name text.\n\n"
+        "You can use `{season}` `{episode}` `{quality}` `{audio}`.",
     )), reply_markup=_nav_kb())
 
 
@@ -677,8 +677,8 @@ async def anime_callback(c, q):
                 except Exception:
                     pass
                 await send_screen(c, q.message.chat.id, font(_screen(
-                    "Pick Anime",
-                    f"Found `{len(cands)}` matches for `{sess.get('query', '')}`.\n\nPick one:",
+                    "Choose an Anime",
+                    f"I found `{len(cands)}` results for `{sess.get('query', '')}`.\n\nChoose one:",
                 )), reply_markup=kb(rows + [_nav_row()]))
                 return
             anime_sessions.pop(uid, None)
@@ -776,19 +776,19 @@ async def anime_text_input(c, m):
         wait = user_waiting_rename_template[uid]
         if time.time() - wait["time"] > WAIT_TIMEOUT:
             del user_waiting_rename_template[uid]
-            return await m.reply(font("Timeout. Send /set_rename again."))
+            return await m.reply(font("Time ran out. Send /set_rename to start over."))
         del user_waiting_rename_template[uid]
         if len(text) < 3 or "{episode}" not in text and "{season}" not in text:
             return await send_screen(c, m.chat.id, font(_screen(
-                "Set Rename",
-                "Template needs `{season}` or `{episode}`.\n\n"
-                "Example:\n`[@ohk_shit] Name [S{season}E{episode}] [{quality}] [{audio}].mp4`",
+                "Set a New Name",
+                "Your text needs `{season}` or `{episode}` in it.\n\n"
+                "For example:\n`[@ohk_shit] Name [S{season}E{episode}] [{quality}] [{audio}].mp4`",
             )), reply_markup=_nav_kb())
         set_anime_rename(wait["slug"], text, user_id=uid)
         return await send_screen(c, m.chat.id, font(_screen(
-            "Rename Set",
-            f"Set successfully for `{wait['name']}`\n\n"
-            f"Template: `{text[:120]}`",
+            "New Name Saved",
+            f"Saved for `{wait['name']}`\n\n"
+            f"Your text: `{text[:120]}`",
         )), reply_markup=_nav_kb())
 
     # /anime / /set_monitor multi-step flow.
@@ -797,7 +797,7 @@ async def anime_text_input(c, m):
         return
     if time.time() - sess.get("time", 0) > SESSION_TIMEOUT:
         anime_sessions.pop(uid, None)
-        return await m.reply(font("Timeout. Send /anime again."))
+        return await m.reply(font("Time ran out. Send /anime to start over."))
     # Guard against the same message being processed twice (Telegram
     # redelivery, or two bot processes): "1" as season 1 must not also
     # be read as episode 1, or the episode prompt is skipped and the
@@ -814,12 +814,12 @@ async def anime_text_input(c, m):
     print(f"   🔍 Anime input: stage={sess.get('stage')!r} text={text!r} uid={uid}")
     if sess.get("stage") == "season":
         if not text.isdigit():
-            return await m.reply(font("Send a season number."))
+            return await m.reply(font("Please type a season number."))
         season = int(text)
         seasons = sess.get("seasons") or []
         if seasons and season not in seasons:
             return await m.reply(font(
-                f"Season `{season}` not found. Available: "
+                f"Season `{season}` is not here. You can pick: "
                 + ", ".join(f"`{s}`" for s in seasons)
             ))
         sess["season"] = season
@@ -831,10 +831,10 @@ async def anime_text_input(c, m):
         print(f"   ✅ Episodes stage, parsing {text!r} as episode range")
         parsed = _parse_episode_range(text)
         if not parsed:
-            return await m.reply(font("Send a number or range like `1 - 10`."))
+            return await m.reply(font("Please type a number or a range like `1 - 10`."))
         start_ep, end_ep = parsed
         if end_ep - start_ep + 1 > 25:
-            return await m.reply(font("Max 25 episodes at once."))
+            return await m.reply(font("You can pick up to 25 episodes at a time."))
         sess["start_ep"] = start_ep
         sess["end_ep"] = end_ep
         sess["time"] = time.time()
@@ -849,7 +849,7 @@ async def anime_photo_input(c, m):
     wait = user_waiting_thumb[uid]
     if time.time() - wait["time"] > WAIT_TIMEOUT:
         del user_waiting_thumb[uid]
-        return await m.reply(font("Timeout. Send /set_thumb again."))
+        return await m.reply(font("Time ran out. Send /set_thumb to start over."))
     del user_waiting_thumb[uid]
     try:
         photo = m.photo
@@ -857,13 +857,13 @@ async def anime_photo_input(c, m):
         path = f"{THUMB_DIR}/anime_{uid}_{wait['slug']}.jpg"
         await c.download_media(file_id, file_name=path)
         if not (path and os.path.isfile(path)):
-            return await m.reply(font("Could not save the image. Try again."))
+            return await m.reply(font("I could not save that image. Please try again."))
         set_anime_thumb(wait["slug"], file_id, path, wait["name"], user_id=uid)
         await send_screen(c, m.chat.id, font(_screen(
-            "Thumbnail Set",
-            f"Image set for `{wait['name']}`.",
+            "Thumbnail Saved",
+            f"Saved for `{wait['name']}`.",
         )), reply_markup=_nav_kb())
     except Exception as e:
         print(f"   ❌ Thumb save error: {e}")
         traceback.print_exc()
-        await m.reply(font("Could not save the image. Try again."))
+        await m.reply(font("I could not save that image. Please try again."))

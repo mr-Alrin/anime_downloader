@@ -19,7 +19,7 @@ from bot.utils.font import font
 async def cmd_batch(c, m):
     uid = m.from_user.id
     if is_banned(uid):
-        return await m.reply(font("🚫 Banned"))
+        return await m.reply(font("You are banned."))
     if not await premium_check(m):
         return
     if not await cooldown_check(m):
@@ -27,14 +27,14 @@ async def cmd_batch(c, m):
 
     if len(m.command) < 3:
         return await m.reply(font(f"""
-❌ <b>Batch Format</b>
+<b>How to use batch</b>
 <code>/batch URL S01 Ep 1-5</code> or <code>/batch URL 1-5</code>
 
-🎌 Toono: <code>/batch https://toono.app/series/anime S01 Ep 1-10</code>
-🎭 RareAnimes: <code>/batch https://rareanimes.buzz/anime-name/ 3-8</code>
-🎬 AnimeDubHindi: <code>/batch https://animedubhindi.me/anime/ Ep 1-5</code>
+Toono: <code>/batch https://toono.app/series/anime S01 Ep 1-10</code>
+RareAnimes: <code>/batch https://rareanimes.buzz/anime-name/ 3-8</code>
+AnimeDubHindi: <code>/batch https://animedubhindi.me/anime/ Ep 1-5</code>
 
-<blockquote>Max {MAX_BATCH} episodes per batch.</blockquote>
+<blockquote>You can add up to {MAX_BATCH} episodes in one batch.</blockquote>
 """), parse_mode=enums.ParseMode.HTML)
 
     url = m.command[1]
@@ -47,18 +47,18 @@ async def cmd_batch(c, m):
         url_lower = url.lower()
         if "rareanimes" in url_lower or "raretoons" in url_lower:
             site_key = 'rareanimes'
-            site_data = SUPPORTED_WEBSITES.get('rareanimes', {'name': '🎭 RareAnimes'})
+            site_data = SUPPORTED_WEBSITES.get('rareanimes', {'name': 'RareAnimes'})
         elif "animedubhindi" in url_lower:
             site_key = 'animedubhindi'
-            site_data = SUPPORTED_WEBSITES.get('animedubhindi', {'name': '🎬 AnimeDubHindi'})
+            site_data = SUPPORTED_WEBSITES.get('animedubhindi', {'name': 'AnimeDubHindi'})
         elif "toono" in url_lower:
             site_key = 'toono'
-            site_data = SUPPORTED_WEBSITES.get('toono', {'name': '🎌 Toono'})
+            site_data = SUPPORTED_WEBSITES.get('toono', {'name': 'Toono'})
         else:
             return await m.reply(font(f"""
-❌ **Unsupported Website**
+**This site is not supported**
 
-Supported: toono.app, rareanimes.buzz, animedubhindi.me
+You can use: toono.app, rareanimes.buzz, animedubhindi.me
 """))
 
 
@@ -94,20 +94,20 @@ Supported: toono.app, rareanimes.buzz, animedubhindi.me
 
     if start_ep is None or end_ep is None:
         return await m.reply(font(f"""
-❌ **Invalid Episode Range**
+**That episode range is not right**
 
-Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
+Please use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
 """))
 
     total_requested = end_ep - start_ep + 1
     if total_requested > MAX_BATCH:
-        return await m.reply(font(f"❌ **Max {MAX_BATCH} episodes allowed!**\n\nYou requested: {total_requested}"))
+        return await m.reply(font(f"**You can add up to {MAX_BATCH} episodes at a time.**\n\nYou asked for: {total_requested}"))
 
     update_cooldown(uid)
     st = Status(c, m.chat.id)
 
-    site_name = site_data.get('name', '🔍 Unknown')
-    msg = await st.create(font(f"{site_name} **Batch Processing...**\n\n⏳ Fetching episodes..."))
+    site_name = site_data.get('name', 'Unknown')
+    msg = await st.create(font(f"{site_name} **Getting your batch ready...**\n\nFinding the episodes..."))
 
     try:
         title = None
@@ -127,10 +127,10 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
             episodes = result[4] if len(result) > 4 else {}
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("**I could not open the series info**"))
 
             if not episodes:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("**No episodes found.**"))
 
             if season_num is None:
                 season_num = detected_season or 1
@@ -153,10 +153,10 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
             eps = result[3] if len(result) > 3 else []
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("**I could not open the series info**"))
 
             if not eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("**No episodes found.**"))
 
             if season_num is None:
                 season_num = detected_season or 1
@@ -186,16 +186,16 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
 
         elif site_key == 'toono':
             if "/series/" not in url:
-                return await msg.edit(font("❌ **Toono batch requires series URL**\n\nExample: `https://toono.in/series/anime-name`"))
+                return await msg.edit(font("**For Toono, please send a series link**\n\nFor example: `https://toono.in/series/anime-name`"))
 
             f = Finder(st)
             title, last_season, latest_ep, all_eps = await f.get_info(url)
 
             if not title:
-                return await msg.edit(font("❌ **Could not fetch series info**"))
+                return await msg.edit(font("**I could not open the series info**"))
 
             if not all_eps:
-                return await msg.edit(font("❌ **No episodes found!**"))
+                return await msg.edit(font("**No episodes found.**"))
 
             if season_num is None:
                 season_num = last_season or 1
@@ -207,7 +207,7 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
                     print(f"   ✓ S{s}E{e} found")
 
         else:
-            return await msg.edit(font("❌ **Batch not supported for this site**"))
+            return await msg.edit(font("**Batch is not supported for this site**"))
 
 
         download_eps.sort(key=lambda x: x[0])
@@ -238,10 +238,10 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
                     available_str = f"S{season_num} Ep {min(season_eps)}-{max(season_eps)}"
 
             return await msg.edit(font(f"""
-❌ **Episodes {start_ep}-{end_ep} not found!**
+**Episodes {start_ep}-{end_ep} were not found.**
 
-🎬 **{title or 'Unknown'}** • Season {season_num}
-✅ Available: {available_str or 'Unknown'}
+**{title or 'Unknown'}** • Season {season_num}
+Available: {available_str or 'Unknown'}
 """))
 
 
@@ -251,9 +251,9 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
         missing_msg = ""
         if missing:
             if len(missing) <= 5:
-                missing_msg = f"\n⚠️ **Missing:** Ep {', '.join(map(str, missing))}"
+                missing_msg = f"\n**Not found:** Ep {', '.join(map(str, missing))}"
             else:
-                missing_msg = f"\n⚠️ **Missing:** {len(missing)} episodes"
+                missing_msg = f"\n**Not found:** {len(missing)} episodes"
 
 
         content_key = f"batch_{site_key}_{hash(url)}_{start_ep}_{end_ep}"
@@ -282,20 +282,20 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
 
         success, message = add_to_queue('batch', task, st, download_eps)
 
-        dest_line = f"🗄️ Channel: {getattr(task, 'channel_name', title)} (`{task.anime_channel_id}`)" if getattr(task, 'channel_only', False) else "🗄️ Channel: Not set — will go to DM"
+        dest_line = f"Channel: {getattr(task, 'channel_name', title)} (`{task.anime_channel_id}`)" if getattr(task, 'channel_only', False) else "Channel: Not set — it will go to your DM"
         await msg.edit(font(f"""
-✅ **Batch Queued!**
+**Your batch is in the queue.**
 
 {site_name}
-🎬 **{title}**
-🏝️ Season {season_num} • Episodes {start_ep}-{end_ep}
-🎥 Found: {len(download_eps)} episodes{missing_msg}
+**{title}**
+Season {season_num} • Episodes {start_ep}-{end_ep}
+Found: {len(download_eps)} episodes{missing_msg}
 {dest_line}
 
-📥 **{message}**
+**{message}**
 """))
 
     except Exception as e:
         print(f"Batch Error: {e}")
         traceback.print_exc()
-        await msg.edit(font(f"❌ **Error:** {str(e)[:100]}"))
+        await msg.edit(font(f"**Something went wrong:** {str(e)[:100]}"))

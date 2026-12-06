@@ -81,7 +81,7 @@ async def download_worker(wid):
                     traceback.print_exc()
                     try:
                         for sub in task.subscribers:
-                            await bot.send_message(sub['chat_id'], font(f"❌ Error: {str(e)[:100]}"))
+                            await bot.send_message(sub['chat_id'], font(f"❌ Something went wrong: {str(e)[:100]}"))
                     except:
                         pass
                 finally:

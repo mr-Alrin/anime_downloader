@@ -31,7 +31,7 @@ async def cmd_leech(c, m):
     cid = m.chat.id
 
     if is_banned(uid):
-        return await m.reply(font("🚫 Banned"))
+        return await m.reply(font("🚫 You can't use this bot"))
 
     if not await premium_check(m):
         return
@@ -44,14 +44,14 @@ async def cmd_leech(c, m):
 
     if len(args) < 2:
         return await m.reply(font(f"""
-📥 **LEECH**
+📥 **Grab a File**
 
-`/l0 <link>` — Download & upload
-`/l0 <link> -e` — Download, extract ZIP, upload
-`/l0 <link> -e <password>` — Extract with password
+`/l0 <link>` — Download it and send it here
+`/l0 <link> -e` — Download, unzip, then send it
+`/l0 <link> -e <password>` — Unzip with a password
 
-🌐 GDFlix, Toono, RareAnimes, AnimeDubHindi, Swift, Codedew, or any direct link.
-<blockquote>Files over 1.9 GB are auto-split. ZIP extraction supported.</blockquote>
+🌐 Works with GDFlix, Toono, RareAnimes, AnimeDubHindi, Swift, Codedew, or any direct link.
+<blockquote>Files bigger than 1.9 GB are split for you. ZIP files can be unzipped.</blockquote>
 """), parse_mode=enums.ParseMode.HTML)
 
     url = args[1]
@@ -66,7 +66,7 @@ async def cmd_leech(c, m):
 
 
     if not url.startswith('http://') and not url.startswith('https://'):
-        return await m.reply(font("❌ **Invalid URL!**\n\nURL must start with http:// or https://"))
+        return await m.reply(font("❌ **That link does not work!**\n\nLinks must start with http:// or https://"))
 
     update_cooldown(uid)
 
@@ -80,19 +80,19 @@ async def cmd_leech(c, m):
     if site_key:
         site_name = site_data['name']
         await st.create(font(f"""
-📥 **Leech Starting...**
+📥 **Getting your file...**
 
-{site_name} **Detected!**
+{site_name} **found!**
 🔗 `{url[:50]}{'...' if len(url) > 50 else ''}`
-📦 Extract: {'✅ Yes' if extract_mode else '❌ No'}
+📦 Unzip: {'✅ Yes' if extract_mode else '❌ No'}
 """))
     else:
         await st.create(font(f"""
-📥 **Leech Starting...**
+📥 **Getting your file...**
 
-🔗 **Direct Link**
+🔗 **Direct link**
 🔗 `{url[:50]}{'...' if len(url) > 50 else ''}`
-📦 Extract: {'✅ Yes' if extract_mode else '❌ No'} • 🔐 Password: {'✅ Set' if zip_password else '❌ None'}
+📦 Unzip: {'✅ Yes' if extract_mode else '❌ No'} • 🔐 Password: {'✅ Set' if zip_password else '❌ None'}
 """))
 
     try:
@@ -112,7 +112,7 @@ async def cmd_leech(c, m):
 
         if site_key == 'gdflix' or ('gdflix' in url.lower() and '/file/' in url):
             print(f"📦 Using GDFlix method for leech")
-            await st.update(font("📦 **Using GDFlix method...**"), force=True)
+            await st.update(font("📦 **Getting it from GDFlix...**"), force=True)
 
             dl = GDFlixDownloader(task, st)
             result = await dl.download_from_gdflix(url)
@@ -123,7 +123,7 @@ async def cmd_leech(c, m):
 
         elif site_key == 'swift' or 'multiquality' in url.lower():
             print(f"⚡ Using Swift method for leech")
-            await st.update(font("⚡ **Using Swift method...**"), force=True)
+            await st.update(font("⚡ **Getting it from Swift...**"), force=True)
 
             dl = Downloader(task, st)
             files = await dl.download(url)
@@ -133,7 +133,7 @@ async def cmd_leech(c, m):
 
         elif site_key == 'codedew' or 'codedew.com' in url.lower():
             print(f"🔗 Using Codedew method for leech")
-            await st.update(font("🔗 **Resolving Codedew...**"), force=True)
+            await st.update(font("🔗 **Opening your Codedew link...**"), force=True)
 
 
             resolver = SmartCodedewResolver(st)
@@ -148,7 +148,7 @@ async def cmd_leech(c, m):
 
         else:
             print(f"📥 Using direct download for leech")
-            await st.update(font("📥 **Direct downloading...**"), force=True)
+            await st.update(font("📥 **Downloading now...**"), force=True)
 
 
             headers = {
@@ -198,7 +198,7 @@ async def cmd_leech(c, m):
                             os.remove(save_path)
                         except:
                             pass
-                        return await st.update(font("❌ **Cancelled!**"), force=True)
+                        return await st.update(font("❌ **Stopped!**"), force=True)
 
                     f.write(chunk)
                     downloaded += len(chunk)
@@ -218,14 +218,14 @@ async def cmd_leech(c, m):
                         bar = progress_bar(pct)
 
                         await st.update(font(f"""
-📥 **Downloading...**
+📥 **Downloading your file...**
 
 📁 `{filename[:40]}{'...' if len(filename) > 40 else ''}`
 {bar} **{pct:.1f}%**
 📦 {fmt_bytes(downloaded)} / {fmt_bytes(total_size) if total_size > 0 else '???'}
 ⚡ {fmt_bytes(speed)}/s | ⏱️ {fmt_time(eta)}
 
-❌ Cancel: `/cancel {task.cancel_id}`
+❌ Stop it: `/cancel {task.cancel_id}`
 """), force=True)
                         last_update = now
 
@@ -237,7 +237,7 @@ async def cmd_leech(c, m):
 
 
         if not downloaded_files:
-            await st.update(font("❌ **Download failed!**\n\nNo files downloaded."), force=True)
+            await st.update(font("❌ **Download did not work!**\n\nNothing came through."), force=True)
             task.cleanup()
             return
 
@@ -251,7 +251,7 @@ async def cmd_leech(c, m):
 
                 if is_zip_file(filepath):
                     await st.update(font(f"""
-📦 **Extracting ZIP...**
+📦 **Opening your ZIP...**
 
 📁 `{os.path.basename(filepath)}`
 🔐 Password: {'Yes' if zip_password else 'No'}
@@ -289,7 +289,7 @@ async def cmd_leech(c, m):
                         files_to_upload.append(filepath)
                     except RuntimeError as e:
                         if "password" in str(e).lower():
-                            await st.update(font("❌ **Wrong password or password required!**\n\nUse: `/l0 link -e password`"), force=True)
+                            await st.update(font("❌ **Wrong password, or one is needed!**\n\nUse: `/l0 link -e password`"), force=True)
                             task.cleanup()
                             return
                         else:
@@ -304,7 +304,7 @@ async def cmd_leech(c, m):
             files_to_upload = downloaded_files
 
         if not files_to_upload:
-            await st.update(font("❌ **No files to upload!**"), force=True)
+            await st.update(font("❌ **Nothing to send!**"), force=True)
             task.cleanup()
             return
 
@@ -341,14 +341,14 @@ async def cmd_leech(c, m):
                 is_video = any(filename_lower.endswith(ext) for ext in video_extensions) or filename_lower.endswith('.mp4')
 
                 if is_video and file_size > MAX_FILE_SIZE:
-                    await st.update(font(f"✂️ **Splitting large file...**\n\n📦 {fmt_bytes(file_size)}"), force=True)
+                    await st.update(font(f"✂️ **Cutting a big file into parts...**\n\n📦 {fmt_bytes(file_size)}"), force=True)
                     split_parts = await split_video(f, download_dir, st)
                     final_files.extend(split_parts)
                 else:
                     final_files.append(f)
 
         if not final_files:
-            await st.update(font("❌ **No valid files to upload!**"), force=True)
+            await st.update(font("❌ **No files I can send!**"), force=True)
             task.cleanup()
             return
 
@@ -362,7 +362,7 @@ async def cmd_leech(c, m):
 
 
         await st.update(font(f"""
-📤 **Uploading {len(final_files)} file(s)...**
+📤 **Sending {len(final_files)} file(s)...**
 """), force=True)
 
 
@@ -380,7 +380,7 @@ async def cmd_leech(c, m):
                     file_size = os.path.getsize(filepath)
 
                     await st.update(font(f"""
-📤 **Uploading...**
+📤 **Sending...**
 
 📁 `{filename[:40]}...`
 📦 {fmt_bytes(file_size)} • File {i}/{len(final_files)}
@@ -389,7 +389,7 @@ async def cmd_leech(c, m):
                     await c.send_document(
                         chat_id=cid,
                         document=filepath,
-                        caption=font(f"📁 **{filename}**\n📦 Size: {fmt_bytes(file_size)}")
+                        caption=font(f"📁 **{filename}**\n📦 {fmt_bytes(file_size)}")
                     )
                     await asyncio.sleep(2)
                 except Exception as e:
@@ -399,22 +399,22 @@ async def cmd_leech(c, m):
         total = sum(os.path.getsize(f) for f in final_files if os.path.exists(f))
 
         await st.update(font(f"""
-✅ **Leech Complete!**
+✅ **All done!**
 
 📁 Files: {len(final_files)}
 💾 Total: {fmt_bytes(total)}
-📦 Extracted: {'Yes' if extract_mode else 'No'}
-🌐 Method: {site_name if site_key else 'Direct'}
+📦 Unzipped: {'Yes' if extract_mode else 'No'}
+🌐 From: {site_name if site_key else 'Direct'}
 """), force=True)
 
         task.status = "completed"
         asyncio.create_task(delayed_cleanup(task, FILE_CLEANUP_TIME))
 
     except requests.exceptions.RequestException as e:
-        await st.update(font(f"❌ **Download Error!**\n\n{str(e)[:100]}"), force=True)
+        await st.update(font(f"❌ **Download went wrong!**\n\n{str(e)[:100]}"), force=True)
         task.cleanup()
     except Exception as e:
         print(f"Leech error: {e}")
         traceback.print_exc()
-        await st.update(font(f"❌ **Error:** {str(e)[:100]}"), force=True)
+        await st.update(font(f"❌ **Something went wrong:** {str(e)[:100]}"), force=True)
         task.cleanup()

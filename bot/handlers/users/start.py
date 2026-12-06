@@ -37,15 +37,15 @@ async def cmd_start(c, m):
 
     if not is_premium_user:
         return await send_screen(c, m.chat.id, font(f"""
-<b>HEY {name} 👋 HOW ARE YOU</b>
+<b>Hi {name} 👋</b>
 
-<blockquote>This bot is premium only. Contact the owner for premium access.</blockquote>
+<blockquote>This bot is for premium users only. Please talk to the owner to get premium.</blockquote>
 """), reply_markup=keyboard)
 
     await send_screen(c, m.chat.id, font(f"""
-<b>HEY {name} 👋 HOW ARE YOU</b>
+<b>Hi {name}! 👋</b>
 
-<blockquote>I am an advance powerful anime downloader bot. I can provide anime episodes in Hindi — 360p, 720p and 1080p. Search any anime by name, download episodes, and monitor your favourite anime for new episodes.</blockquote>
+<blockquote>I find anime in Hindi and send it to you — in 360p, 720p and 1080p. Search any anime, download episodes, or follow your favourite anime for new episodes.</blockquote>
 """), reply_markup=keyboard)
 
 

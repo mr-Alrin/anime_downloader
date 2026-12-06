@@ -23,28 +23,28 @@ from bot.utils.font import font
 @bot.on_message(filters.command("backup"))
 async def cmd_backup(c, m):
     if not is_owner(m.from_user.id):
-        return await m.reply(font("❌ Owner only"))
+        return await m.reply(font("Only the owner can use this."))
 
-    msg = await m.reply(font("📦 **Creating backup...**"))
+    msg = await m.reply(font("📦 **Saving a backup...**"))
 
     try:
         zip_files, stats = await create_backup()
 
         if zip_files:
             if BACKUP_CHANNEL is None:
-                await msg.edit(font("✅ **Backup completed!**\n\nSaved in the backups folder."))
+                await msg.edit(font("✅ **Backup saved!**\n\nIt is in the backups folder."))
             else:
-                await msg.edit(font("📤 **Sending to channel...**"))
+                await msg.edit(font("📤 **Sending it to the channel...**"))
                 success = await send_backup_to_channel(zip_files, stats)
 
                 if success:
-                    await msg.edit(font("✅ **Backup completed!**\n\nSent to backup channel."))
+                    await msg.edit(font("✅ **Backup saved!**\n\nSent to the backup channel."))
                 else:
-                    await msg.edit(font("❌ **Failed to send backup!**"))
+                    await msg.edit(font("❌ **Could not send the backup!**"))
         else:
-            await msg.edit(font("❌ **Backup creation failed!**"))
+            await msg.edit(font("❌ **Could not make the backup!**"))
     except Exception as e:
-        await msg.edit(font(f"❌ **Error:** {str(e)[:100]}"))
+        await msg.edit(font(f"❌ **Something went wrong:** {str(e)[:100]}"))
 
 
 
@@ -54,14 +54,14 @@ async def cmd_backup(c, m):
 async def cmd_log(c, m):
     # 6 Dec 2026, user asked: /log shows recent bot logs (owner/admin only).
     if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+        return await m.reply(font("Only admins can use this."))
 
     import html as _html
 
     log_path = os.path.join(BASE_DIR, "bot.log")
     try:
         if not os.path.isfile(log_path) or os.path.getsize(log_path) == 0:
-            return await m.reply(font("📋 **Bot Log**\n\nNo log yet."))
+            return await m.reply(font("📋 **Bot Log**\n\nNothing written yet."))
         # Read only the tail — the log file can be large.
         with open(log_path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -71,15 +71,15 @@ async def cmd_log(c, m):
         lines = chunk.splitlines()[-25:]
         text = "\n".join(lines).strip()
         if not text:
-            return await m.reply(font("📋 **Bot Log**\n\nNo log yet."))
+            return await m.reply(font("📋 **Bot Log**\n\nNothing written yet."))
         if len(text) > 3500:
             text = text[-3500:]
         await m.reply(
-            f"<b>{font('Bot Log')}</b>\n\n<code>{_html.escape(text)}</code>",
+            f"<b>{font('Recent bot log')}</b>\n\n<code>{_html.escape(text)}</code>",
             parse_mode=enums.ParseMode.HTML,
         )
     except Exception as e:
-        await m.reply(font(f"❌ **Error:** {str(e)[:100]}"))
+        await m.reply(font(f"❌ **Something went wrong:** {str(e)[:100]}"))
 
 
 
@@ -87,12 +87,12 @@ async def cmd_log(c, m):
 @bot.on_message(filters.command("update"))
 async def cmd_update(c, m):
     if not is_owner(m.from_user.id):
-        return await m.reply(font("❌ Owner only"))
+        return await m.reply(font("Only the owner can use this."))
 
-    await m.reply(font("""📦 **DATABASE RESTORE MODE**
+    await m.reply(font("""📦 **BRING BACK OLD DATA**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📤 **Send backup ZIP files**
+📤 **Send your backup ZIP files**
 
 Send the backup ZIP files:
 • backup_2024-01-15_part1.zip
@@ -100,12 +100,12 @@ Send the backup ZIP files:
 • etc.
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⚠️ After sending all files, use:
+⚠️ When you have sent them all, send:
 `/restore confirm`
 
 ━━━━━━━━━━━━━━━━━━━━━━
-🔄 Restore mode activated!
-📤 Start sending ZIP files now...
+🔄 Ready!
+📤 Send your ZIP files now...
 """))
 
 
@@ -124,20 +124,20 @@ Send the backup ZIP files:
 async def cmd_domain(c, m):
     uid = m.from_user.id
 
-    if not is_admin(uid):
-        return await m.reply(font("❌ Admin only"))
+    if not is_owner(uid):
+        return await m.reply(font("Only the owner can use this."))
 
     args = m.text.split()
 
     if len(args) < 4 or args[2].lower() != 'to':
         return await m.reply(font("""
-🔗 **DOMAIN CHANGE**
+🔗 **CHANGE A WEBSITE ADDRESS**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📝 **Usage:**
+📝 **How to use:**
 `/domain old_domain to new_domain`
 
-📌 **Example:**
+📌 **Try this:**
 `/domain toono.in to toono.app`
 `/domain raretoonsindia.com to rareanimes.app`
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -146,7 +146,7 @@ async def cmd_domain(c, m):
     old_domain = args[1].lower().replace('https://', '').replace('http://', '').strip('/')
     new_domain = args[3].lower().replace('https://', '').replace('http://', '').strip('/')
 
-    msg = await m.reply(font(f"⏳ **Processing...**\n\n`{old_domain}` → `{new_domain}`"))
+    msg = await m.reply(font(f"⏳ **Working on it...**\n\n`{old_domain}` → `{new_domain}`"))
 
     changes = 0
     affected_anime = []
@@ -192,23 +192,23 @@ async def cmd_domain(c, m):
     anime_list = "\n".join([f"   • {name}" for name in affected_anime]) if affected_anime else "   • None"
 
     await msg.edit(font(f"""
-✅ **DOMAIN UPDATED!**
+✅ **WEBSITE ADDRESS CHANGED!**
 ━━━━━━━━━━━━━━━━━━━━━━
 
 🔄 `{old_domain}` → `{new_domain}`
 
-📊 URLs Updated: **{changes}**
+📊 Links changed: **{changes}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📺 **Affected Anime:**
+📺 **Anime touched by this:**
 {anime_list}
 ━━━━━━━━━━━━━━━━━━━━━━
 """))
 
 @bot.on_message(filters.command("dashboard"))
 async def cmd_dashboard(c, m):
-    if not is_owner(m.from_user.id):
-        return await m.reply(font("❌ Owner only"))
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
 
     import platform
 
@@ -243,7 +243,7 @@ async def cmd_dashboard(c, m):
 
     msg = f"""
 ╔═════════════════╗
-║  🎌 **DASHBOARD** ║
+║  🎌 **OVERVIEW** ║
 ╚═════════════════╝
 
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -260,7 +260,7 @@ async def cmd_dashboard(c, m):
 
         msg += f"""
 ━━━━━━━━━━━━━━━━━━━━━━
-💻 **SYSTEM RESOURCES**
+💻 **THIS MACHINE**
 ━━━━━━━━━━━━━━━━━━━━━━
 🧠 RAM: {stats['ram_used']:.1f}GB / {stats['ram_total']:.1f}GB ({ram_pct:.1f}%)
 💿 Disk: {stats['disk_used']:.1f}GB / {stats['disk_total']:.1f}GB ({disk_pct:.1f}%)
@@ -269,31 +269,31 @@ async def cmd_dashboard(c, m):
 
     msg += f"""
 ━━━━━━━━━━━━━━━━━━━━━━
-👷 **WORKERS**
+👷 **HELPERS AT WORK**
 ━━━━━━━━━━━━━━━━━━━━━━
-📦 Total: **{TOTAL_WORKERS}**
-🟢 Message: **1**
-🔵 Download: **{MAX_DOWNLOAD_WORKERS}** (Working: {working}, Idle: {idle_count})
-📤 Upload: **{MAX_UPLOAD_PARALLEL}**
+📦 In total: **{TOTAL_WORKERS}**
+🟢 Messages: **1**
+🔵 Downloads: **{MAX_DOWNLOAD_WORKERS}** (Busy: {working}, Free: {idle_count})
+📤 Uploads: **{MAX_UPLOAD_PARALLEL}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📊 **QUEUE**
+📊 **WAITING LINE**
 ━━━━━━━━━━━━━━━━━━━━━━
-📋 Queue: **{queue_size}/{MAX_QUEUE}**
-📥 Active: **{active_count}**
+📋 Waiting: **{queue_size} of {MAX_QUEUE}**
+📥 Running now: **{active_count}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-👥 **USERS**
+👥 **PEOPLE**
 ━━━━━━━━━━━━━━━━━━━━━━
-👤 Total: **{total_users}**
+👤 In total: **{total_users}**
 💎 Premium: **{premium_users}**
 ⚔️ Admins: **{total_admins}**
-🚫 Banned: **{banned_users}**
+🚫 Blocked: **{banned_users}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📺 **DATA**
+📺 **SAVED STUFF**
 ━━━━━━━━━━━━━━━━━━━━━━
-🎬 Monitored: **{total_monitored}**
+🎬 Anime being watched: **{total_monitored}**
 🖼️ Thumbnails: **{total_thumbnails}**
 📝 Captions: **{total_captions}**
 

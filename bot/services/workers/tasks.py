@@ -72,10 +72,10 @@ async def _notify_owner_toono_error(task, reason):
         if not owner_id:
             return
         await bot.send_message(owner_id, font(
-            f"Toono error: `{task.series_name or 'Unknown'}` "
+            f"Toono didn't work: `{task.series_name or 'Unknown'}` "
             f"Ep `{getattr(task, 'episode', '?')}`\n\n"
             f"`{(reason or 'failed')[:120]}`\n\n"
-            "Trying next source..."
+            "Trying the next place..."
         ))
     except Exception as e:
         print(f"   ⚠️ Owner notify failed: {e}")
@@ -272,7 +272,7 @@ class _ChannelMirror:
                 await self._ch.msg.delete()
             else:
                 await self._ch.update(
-                    font("❌ **Failed** — check DM for details."), force=True
+                    font("❌ **Didn't work** — see your DM for details."), force=True
                 )
         except Exception:
             pass
@@ -372,12 +372,12 @@ async def process_task(task, st):
 
         if site_type in ['gdflix', 'gdflix_direct'] or site_key == 'gdflix':
             await st.update(font(f"""
-{site_name} **Detected!**
+{site_name} **found!**
 
 🎬 **{task.series_name}**
 📔 Episode: {task.episode or 'N/A'}
 
-🔍 Extracting download links...
+🔍 Getting the download links...
 """), force=True)
 
             dl = GDFlixDownloader(task, st)
@@ -400,12 +400,12 @@ async def process_task(task, st):
             # from an AnimeSalt series page). Downloads every quality the
             # episode table offers via its MEGA links.
             await st.update(font(f"""
-{site_name} **Detected!**
+{site_name} **found!**
 
 🎬 **{task.series_name}**
 📔 Episode: {task.episode or 'N/A'}
 
-🧂 Downloading from AnimeSalt (MEGA)...
+🧂 Getting it from AnimeSalt (MEGA)...
 """), force=True)
 
             from bot.services.scrapers.animesalt import download_animesalt_episode_url
@@ -416,12 +416,12 @@ async def process_task(task, st):
 
         elif site_type in ['codedew', 'codedew_direct', 'swift', 'swift_direct', 'rareanimes'] or site_key in ['toono', 'rareanimes', None]:
             await st.update(font(f"""
-{site_name if site_key else '🔍 Processing'} **Detected!**
+{site_name if site_key else '🔍 Working on it'} **found!**
 
 🎬 **{task.series_name}**
 📔 Episode: {task.episode or 'N/A'}
 
-🔗 Resolving download URL...
+🔗 Finding the download link...
 """), force=True)
 
             swift = None
@@ -432,7 +432,7 @@ async def process_task(task, st):
             elif "codedew.com" in task.url.lower():
                 print(f"🔗 Codedew: {task.url[:60]}...")
                 await st.update(font(f"""
-🔗 **Resolving Codedew...**
+🔗 **Working on the Codedew link...**
 🎬 **{task.series_name}** • Episode {task.episode or 'N/A'}
 """), force=True)
 
@@ -499,7 +499,7 @@ async def process_task(task, st):
                             except: pass
 
                 if not swift:
-                    await st.update(font("❌ **Failed: Could not resolve URL**"))
+                    await st.update(font("❌ **Didn't work: couldn't open that link**"))
                     task.status = "failed"
                     return False
 
@@ -513,7 +513,7 @@ async def process_task(task, st):
                     # Fallback chain: RareAnimes, then AnimeSalt.
                     salt_files = await _try_fallback_chain(task, st, "Link not found")
                     if not salt_files:
-                        await st.update(font("❌ **Failed: Link not found**"))
+                        await st.update(font("❌ **Didn't work: no link found**"))
                         task.status = "failed"
                         return False
                 else:
@@ -521,7 +521,7 @@ async def process_task(task, st):
                     if not swift:
                         salt_files = await _try_fallback_chain(task, st, "Player URL not found")
                         if not salt_files:
-                            await st.update(font("❌ **Failed: Player URL not found**"))
+                            await st.update(font("❌ **Didn't work: no player link found**"))
                             task.status = "failed"
                             return False
 
@@ -542,22 +542,22 @@ async def process_task(task, st):
                         files = salt_files
         else:
             await st.update(font(f"""
-❌ **Unsupported Website**
+❌ **This Site Isn't Supported**
 
-🔗 URL: {task.url[:49]}...
-Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
+🔗 Link: {task.url[:49]}...
+Sites that work: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 """))
             task.status = "failed"
             return False
 
         if task.cancelled:
-            await st.update(font("❌ **Cancelled!** Files cleaned up."), force=True)
+            await st.update(font("❌ **Stopped!** The files were cleared."), force=True)
             task.cleanup()
             task.status = "cancelled"
             return False
 
         if not files:
-            await st.update(font("❌ **Download failed: No files received**"))
+            await st.update(font("❌ **Download didn't work: nothing came through**"))
             task.status = "failed"
             return False
 
@@ -570,7 +570,7 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 
         files = processed_files
         if not files:
-            await st.update(font("❌ **No video files found after processing**"))
+            await st.update(font("❌ **No videos found after checking the files**"))
             task.status = "failed"
             return False
 
@@ -585,7 +585,7 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
                     final_files.append(f)
 
         if not final_files:
-            await st.update(font("❌ **No valid files after processing**"))
+            await st.update(font("❌ **No good files left after checking**"))
             task.status = "failed"
             return False
 
@@ -596,7 +596,7 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
         task.file_sizes = {f: os.path.getsize(f) for f in valid_files if os.path.exists(f)}
 
         if task.cancelled:
-            await st.update(font("❌ **Cancelled!** Files cleaned up."), force=True)
+            await st.update(font("❌ **Stopped!** The files were cleared."), force=True)
             task.cleanup()
             task.status = "cancelled"
             return False
@@ -620,28 +620,28 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
         file_info = parse_filename(os.path.basename(valid_files[0])) if valid_files else {}
         display_name = file_info.get('name', task.series_name)
 
-        split_notice = "\n\n✂️ **Note:** Large file was split into parts" if any("_Part" in os.path.basename(f) for f in valid_files) else ""
+        split_notice = "\n\n✂️ **Heads up:** a big file was cut into parts" if any("_Part" in os.path.basename(f) for f in valid_files) else ""
 
         if file_info.get('is_movie') or getattr(task, 'is_movie', False):
             complete_msg = f"""
-🎉 **Movie Complete!**
+🎉 **Your Movie Is Ready!**
 
 🎬 **{display_name}**
 
 {flist}
 
-💾 Total: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
+💾 Total size: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
 """
         else:
             ep = file_info.get('episode', task.episode)
             complete_msg = f"""
-🎉 **Episode {ep} Complete!**
+🎉 **Episode {ep} Is Ready!**
 
 📺 **{display_name}**
 
 {flist}
 
-💾 Total: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
+💾 Total size: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
 """
 
         await st.update(font(complete_msg), force=True, parse_mode=enums.ParseMode.HTML)
@@ -653,7 +653,7 @@ Supported: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
         print(f"❌ [ERROR] Process task failed: {e}")
         traceback.print_exc()
         try:
-            await st.send(font(f"❌ Error: {str(e)[:100]}"))
+            await st.send(font(f"❌ Something went wrong: {str(e)[:100]}"))
         except:
             pass
         task.status = "failed"

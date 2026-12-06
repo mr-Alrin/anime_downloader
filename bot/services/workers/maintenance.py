@@ -45,7 +45,7 @@ async def auto_cleanup():
                         task.status = "timeout"
                         for sub in task.subscribers:
                             try:
-                                await bot.send_message(sub['chat_id'], font("❌ Your download timed out. Please try again."))
+                                await bot.send_message(sub['chat_id'], font("❌ Your download took too long and stopped. Please try again."))
                             except:
                                 pass
                         task.cleanup()
@@ -84,7 +84,7 @@ async def thumb_cleanup():
                             del db['thumb_last_used'][uid][anime]
                             save_db()
                             try:
-                                await bot.send_message(uid, font(f"🗑️ **Thumbnail Deleted**\n\nYour thumbnail for **\"{anime}\"** was deleted due to 30 days inactivity."))
+                                await bot.send_message(uid, font(f"🗑️ **Picture Removed**\n\nYour picture for **\"{anime}\"** was removed — it was not used for 30 days."))
                             except:
                                 pass
 
@@ -120,13 +120,13 @@ async def premium_expiry_monitor():
                         hours = int(time_left / 3600)
                         minutes = int((time_left % 3600) / 60)
                         await bot.send_message(uid, font(f"""
-⚠️ <b>Premium Expiring Soon!</b>
+⚠️ <b>Your Premium Is About To End!</b>
 
-⏰ Time left: {hours}h {minutes}m
+⏰ Left: {hours}h {minutes}m
 
-<blockquote>⚠️ If you don't renew within 2 hours after expiry, all your data will be deleted: monitored anime, thumbnails and settings.</blockquote>
+<blockquote>⚠️ If you don't renew within 2 hours of it ending, everything of yours will be removed: your followed anime, pictures and settings.</blockquote>
 
-💎 Renew now: contact the owner.
+💎 To renew, talk to the owner.
 """), parse_mode=enums.ParseMode.HTML)
                         db['premium_users'][uid]['notified_2h'] = True
                         save_db()
@@ -137,12 +137,12 @@ async def premium_expiry_monitor():
                 elif -300 <= time_since_expiry <= 300 and not data.get('notified_expiry'):
                     try:
                         await bot.send_message(uid, font(f"""
-🚫 <b>Premium Expired!</b>
+🚫 <b>Your Premium Has Ended!</b>
 
-<blockquote>⚠️ You have 2 HOURS to renew — after that, all your data is permanently deleted.
-🎬 Monitored: {len([d for d in db.get('monitored', {}).values() if any(s['user_id'] == uid for s in d.get('subscribers', []))])} • 🖼️ Thumbnails: {len(db.get('thumbnails', {}).get(uid, {}))}</blockquote>
+<blockquote>⚠️ You have 2 HOURS to renew — after that, everything of yours is gone for good.
+🎬 Following: {len([d for d in db.get('monitored', {}).values() if any(s['user_id'] == uid for s in d.get('subscribers', []))])} • 🖼️ Pictures: {len(db.get('thumbnails', {}).get(uid, {}))}</blockquote>
 
-💎 Renew now: contact the owner.
+💎 To renew, talk to the owner.
 """), parse_mode=enums.ParseMode.HTML)
                         db['premium_users'][uid]['notified_expiry'] = True
                         save_db()
@@ -177,17 +177,17 @@ async def premium_expiry_monitor():
                         anime_list = "\n".join([f"   • {name}" for name in deleted_anime]) if deleted_anime else "   • None"
                         thumb_list = "\n".join([f"   • {name}" for name in deleted_thumbs]) if deleted_thumbs else "   • None"
                         await bot.send_message(uid, font(f"""
-🗑️ **Data Cleanup Complete**
+🗑️ **Your Saved Stuff Is Gone**
 
-2 hours passed since premium expired — your data was permanently deleted.
+2 hours passed since your premium ended, so everything was removed for good.
 
-🎬 **Monitored Anime ({len(deleted_anime)}):**
+🎬 **Anime You Followed ({len(deleted_anime)}):**
 {anime_list}
 
-🖼️ **Thumbnails ({len(deleted_thumbs)}):**
+🖼️ **Pictures ({len(deleted_thumbs)}):**
 {thumb_list}
 
-💎 Renew premium to use the bot again: contact the owner.
+💎 Get premium again to use the bot: talk to the owner.
 """))
                     except Exception as e:
                         print(f"Failed to send cleanup msg to {uid}: {e}")

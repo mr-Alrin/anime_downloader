@@ -56,9 +56,9 @@ async def button_handler(c, q):
         elif data == "start_main":
             name = q.from_user.first_name
             await q.message.edit(font(f"""
-<b>HEY {name} 👋 HOW ARE YOU</b>
+<b>Hi {name}! 👋</b>
 
-<blockquote>I am an advance powerful anime downloader bot. I can provide anime episodes in Hindi — 360p, 720p and 1080p. Search any anime by name, download episodes, and monitor your favourite anime for new episodes.</blockquote>
+<blockquote>I find anime in Hindi and send it to you — in 360p, 720p and 1080p. Search any anime, download episodes, or follow your favourite anime for new episodes.</blockquote>
 """), reply_markup=get_start_buttons(), parse_mode=enums.ParseMode.HTML)
 
         elif data == "help_user":
@@ -68,13 +68,13 @@ async def button_handler(c, q):
             if is_admin(uid) or is_owner(uid) or is_master(uid):
                 await q.message.edit(font(HELP_ADMIN), reply_markup=back_btn)
             else:
-                await q.answer(font("❌ Admin access required!"), show_alert=True)
+                await q.answer(font("❌ You need admin access for this!"), show_alert=True)
 
         elif data == "help_owner":
             if is_owner(uid) or is_master(uid):
                 await q.message.edit(font(HELP_OWNER), reply_markup=back_btn)
             else:
-                await q.answer(font("❌ Owner access required!"), show_alert=True)
+                await q.answer(font("❌ Only the owner can do this!"), show_alert=True)
 
         elif data == "back_main":
             keyboard = get_start_buttons()
@@ -99,12 +99,12 @@ async def button_handler(c, q):
 Hi **{name}**! 👋
 {role(uid)}
 💎 {premium_status}
-⏳ Cooldown: {COOLDOWN_TIME}s
+⏳ Wait {COOLDOWN_TIME}s between requests
 
-/set - Monitor anime
-/batch - Batch download
-/list - Your list
-/help - All commands
+/set - Follow an anime
+/batch - Download many episodes at once
+/list - See what you follow
+/help - See all commands
 
 👑 Developed by **Lula Coder**
 """), reply_markup=keyboard)
@@ -113,4 +113,4 @@ Hi **{name}**! 👋
 
     except Exception as e:
         print(f"Callback error: {e}")
-        await q.answer(font("❌ Error occurred!"), show_alert=True)
+        await q.answer(font("❌ Something went wrong!"), show_alert=True)

@@ -420,3 +420,56 @@ now downloads that episode. Before this, `detect_website()` did not know
   with `filepath = str(filepath)` so a Path can never crash it again.
   Verified: `process_downloaded_file(PosixPath)` works, and
   `_mega_download_sync` returns a `str`.
+
+## Owner/admin lock-down + full wording rewrite (6 Dec 2026, user asked)
+
+### Job 1 — premium users can no longer use owner/admin commands
+Audit found the hole: `/gstatus` and `/cleanupspace` in
+`bot/handlers/admin/broadcast.py` had NO guard at all, so any premium user
+(Dani in the support group) could read the full global status and wipe the
+download folders. Fixed per the audit table:
+- `broadcast.py`: `/gstatus`, `/cleanupspace` — added `is_admin` guard
+  ("Only admins can use this."). `/broadcast` + confirm/cancel callbacks
+  unchanged (already `is_admin`).
+- `maintenance.py`: `/domain` tightened `is_admin` -> `is_owner`
+  ("Only the owner can use this."); `/dashboard` loosened `is_owner` ->
+  `is_admin`. `/backup`, `/log`, `/update` unchanged.
+- `moderation.py`: `/ban`, `/unban`, `/seeban` keep `is_admin` but the
+  silent `return` is now a refusal reply ("Only admins can use this.").
+  `/npcleanup` + callback unchanged.
+- `premium.py`: `/pm`, `/repm` + `/pm_remov`, `/pmlist` tightened
+  `is_admin` -> `is_owner`; `/free`, `/unfree` tightened to `is_owner`
+  only (redundant extra check dropped). Old-bot fingerprint fixed:
+  `Contact @RJGamer07 to renew` -> `Contact @dr_nginx to renew`.
+- `admins.py`: `/reset` + its callback keep `is_owner` but silent return
+  is now a refusal reply (message reply / `q.answer` alert).
+  `/admin`, `/radmin`, `/seeadmin` unchanged.
+- `manage.py`, `monitor.py` (user commands) and `callbacks/misc.py` help
+  callbacks untouched on purpose. `restore.py` untouched (already
+  `is_owner`-guarded).
+- Verified by AST audit: every `filters.command` handler in
+  `bot/handlers/admin/*.py` (excluding `restore.py`) contains `is_owner`
+  or `is_admin` in its body.
+
+### Job 2 — all bot wordings rewritten (simple words, fresh phrasing)
+Every user-facing message across `bot/handlers/`,
+`bot/services/workers/`, `bot/utils/help_text.py`, `bot/utils/captions.py`,
+`bot/utils/status.py` and the reply texts in `bot/utils/access.py` was
+rewritten in plain everyday words with fresh headings/sentence structure,
+so nothing reads like the old bot anymore. Meaning is identical everywhere.
+Untouched on purpose: the About screen text (`ABOUT_TEXT`, user's exact
+words), the channel caption format (`channel_caption()`), the start-menu
+buttons (About/Channels/Close), `Developed by **Lula Coder**` in
+`callbacks/misc.py`, and `restore.py` entirely. Examples: `/start` welcome
+"HEY {name} HOW ARE YOU / I am an advance powerful anime downloader
+bot..." -> "Hi {name}! / I find anime in Hindi and send it to you...";
+`/gstatus` "Global Status / Users: 10 / Series: 7 / Queue: 0/50" ->
+"Bot Status / People using the bot: 10 / Anime being watched: 7 /
+Waiting in line: 0 of 50"; "NEW EPISODES!" -> "Fresh Episodes Are Here!";
+"Premium Required!" -> "You Need Premium To Use This Bot!".
+Verified: `py_compile` OK on all 28 touched files; command names (45)
+and `callback_data` values (35) identical before/after; `{placeholder}`
+token sets identical per file; all URLs and @handles identical; no
+`RJGamer07` string remains anywhere (excluding `restore.py`, unopened).
+26 files changed, ~1576 diff lines. NOT pushed — user runs `git pull` +
+restart on the VPS.

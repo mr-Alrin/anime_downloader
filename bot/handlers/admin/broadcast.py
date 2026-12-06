@@ -18,25 +18,29 @@ from bot.utils.font import font
 
 @bot.on_message(filters.command("gstatus"))
 async def cmd_gst(c, m):
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
     w = sum(1 for s in worker_status.values() if s == "working")
     i = sum(1 for s in worker_status.values() if s == "idle")
     await m.reply(font(f"""
-🌐 **Global Status**
+🌐 **Bot Status**
 
-👥 Users: {len(db['users'])}
-📺 Series: {len(db['monitored'])}
-📋 Queue: {len(task_queue)}/{MAX_QUEUE}
-📥 Active: {len(active_downloads)}
+👥 People using the bot: {len(db['users'])}
+📺 Anime being watched: {len(db['monitored'])}
+📋 Waiting in line: {len(task_queue)} of {MAX_QUEUE}
+📥 Running now: {len(active_downloads)}
 
-⚙️ Workers: {TOTAL_WORKERS}
-🟢 Message: 1 (Always Free)
-🔵 Download: {MAX_DOWNLOAD_WORKERS}
-├─ Working: {w}
-└─ Idle: {i}
+⚙️ Helpers: {TOTAL_WORKERS}
+🟢 Messages: 1 (always free)
+🔵 Downloads: {MAX_DOWNLOAD_WORKERS}
+├─ Busy: {w}
+└─ Free: {i}
 """))
 
 @bot.on_message(filters.command("cleanupspace"))
 async def cmd_clean(c, m):
+    if not is_admin(m.from_user.id):
+        return await m.reply(font("Only admins can use this."))
     cnt, freed = 0, 0
     for d in [DOWNLOAD_DIR, THUMB_DIR, WORKER_DIR]:
         if os.path.exists(d):
@@ -48,19 +52,19 @@ async def cmd_clean(c, m):
                         os.unlink(fp)
                         cnt += 1
                     except: pass
-    await m.reply(font(f"🧹 Deleted {cnt} files | Freed {fmt_bytes(freed)}"))
+    await m.reply(font(f"🧹 Removed {cnt} files and freed up {fmt_bytes(freed)}"))
 
 @bot.on_message(filters.command("broadcast"))
 async def cmd_broadcast(c, m):
     if not is_admin(m.from_user.id):
-        return await m.reply(font("❌ Admin only"))
+        return await m.reply(font("Only admins can use this."))
 
 
     if m.reply_to_message:
         broadcast_msg = m.reply_to_message
 
         btns = [
-            [success_btn(font("✅ SEND TO ALL"), callback_data="broadcast_confirm")],
+            [success_btn(font("✅ Send to everyone"), callback_data="broadcast_confirm")],
             [danger_btn(font("❌ Cancel"), callback_data="broadcast_cancel")]
         ]
 
@@ -76,14 +80,14 @@ async def cmd_broadcast(c, m):
         total_users = len(db.get('users', {}))
 
         await m.reply(font(f"""
-📢 **BROADCAST PREVIEW**
+📢 **MESSAGE PREVIEW**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📨 **Message Type:** Forward
-👥 **Recipients:** {total_users} users
+📨 **Kind of message:** Forwarded
+👥 **Going to:** {total_users} people
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⚠️ Kya aap yeh message sabhi ko bhejana chahte ho?
+⚠️ Do you want to send this to everyone?
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
         return
@@ -93,7 +97,7 @@ async def cmd_broadcast(c, m):
         text = m.text.split(None, 1)[1]
 
         btns = [
-            [success_btn(font("✅ SEND TO ALL"), callback_data="broadcast_confirm")],
+            [success_btn(font("✅ Send to everyone"), callback_data="broadcast_confirm")],
             [danger_btn(font("❌ Cancel"), callback_data="broadcast_cancel")]
         ]
 
@@ -109,37 +113,37 @@ async def cmd_broadcast(c, m):
         total_users = len(db.get('users', {}))
 
         await m.reply(font(f"""
-📢 **BROADCAST PREVIEW**
+📢 **MESSAGE PREVIEW**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📨 **Message Type:** Text
-👥 **Recipients:** {total_users} users
+📨 **Kind of message:** Text
+👥 **Going to:** {total_users} people
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📝 **Preview:**
+📝 **What it says:**
 ━━━━━━━━━━━━━━━━━━━━━━
 
 {text[:500]}{'...' if len(text) > 500 else ''}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-⚠️ Kya aap yeh message sabhi ko bhejana chahte ho?
+⚠️ Do you want to send this to everyone?
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=kb(btns))
         return
 
 
     await m.reply(font(f"""
-📢 **BROADCAST COMMAND**
+📢 **SEND TO EVERYONE**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📝 **Method 1:** Reply to a message
-Reply karke `/broadcast` likho
+📝 **Way 1:** Reply to a message
+Reply to a message and send `/broadcast`
 
-📝 **Method 2:** Direct text
+📝 **Way 2:** Type it with the command
 `/broadcast Your message here`
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📌 **Example:**
+📌 **Try this:**
 `/broadcast 🎉 New update released!`
 ━━━━━━━━━━━━━━━━━━━━━━
 """))
@@ -148,7 +152,7 @@ Reply karke `/broadcast` likho
 @bot.on_callback_query(filters.regex(r"^broadcast_"))
 async def cb_broadcast(c, q):
     if not is_admin(q.from_user.id):
-        return await q.answer(font("❌ Admin only"), show_alert=True)
+        return await q.answer(font("Only admins can use this."), show_alert=True)
 
     data = q.data
 
@@ -156,15 +160,15 @@ async def cb_broadcast(c, q):
         if 'pending_broadcast' in db:
             del db['pending_broadcast']
             save_db()
-        return await q.message.edit(font("❌ **Broadcast Cancelled**"))
+        return await q.message.edit(font("❌ **Stopped — nothing was sent**"))
 
     if data == "broadcast_confirm":
         if 'pending_broadcast' not in db:
-            return await q.message.edit(font("❌ **No pending broadcast**"))
+            return await q.message.edit(font("❌ **Nothing is waiting to be sent**"))
 
         broadcast = db['pending_broadcast']
 
-        await q.message.edit(font("📤 **Broadcasting...**\n\n⏳ Please wait..."))
+        await q.message.edit(font("📤 **Sending it now...**\n\n⏳ Please wait a bit..."))
 
         success = 0
         failed = 0
@@ -187,7 +191,7 @@ async def cb_broadcast(c, q):
                     await c.send_message(
                         uid,
                         font(f"""
-📢 **ANNOUNCEMENT**
+📢 **A MESSAGE FOR YOU**
 ━━━━━━━━━━━━━━━━━━━━━━
 
 {broadcast['text']}
@@ -210,13 +214,13 @@ async def cb_broadcast(c, q):
             if (i + 1) % 10 == 0:
                 try:
                     await q.message.edit(font(f"""
-📤 **Broadcasting...**
+📤 **Sending...**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📊 Progress: {i + 1}/{total}
-✅ Success: {success}
-❌ Failed: {failed}
-🚫 Blocked: {blocked}
+📊 Sent so far: {i + 1} of {total}
+✅ Reached: {success}
+❌ Did not reach: {failed}
+🚫 Blocked the bot: {blocked}
 
 ⏳ Please wait...
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -234,19 +238,19 @@ async def cb_broadcast(c, q):
             save_db()
 
         await q.message.edit(font(f"""
-✅ **BROADCAST COMPLETE!**
+✅ **ALL SENT!**
 ━━━━━━━━━━━━━━━━━━━━━━
 
-📊 **RESULTS:**
+📊 **WHAT HAPPENED:**
 ━━━━━━━━━━━━━━━━━━━━━━
-👥 Total Users: **{total}**
-✅ Delivered: **{success}**
-❌ Failed: **{failed}**
-🚫 Blocked Bot: **{blocked}**
+👥 Total people: **{total}**
+✅ Got it: **{success}**
+❌ Did not get it: **{failed}**
+🚫 Blocked the bot: **{blocked}**
 
-⏱️ Time: **{fmt_time(elapsed)}**
+⏱️ Took: **{fmt_time(elapsed)}**
 
 ━━━━━━━━━━━━━━━━━━━━━━
-📢 Broadcast by: {q.from_user.first_name}
+📢 Sent by: {q.from_user.first_name}
 ━━━━━━━━━━━━━━━━━━━━━━
 """))
