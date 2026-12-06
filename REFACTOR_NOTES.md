@@ -581,3 +581,73 @@ itself was correct and is untouched.
   `bot/handlers/users/anime.py`, `bot/utils/delivery_choice.py`,
   `REFACTOR_NOTES.md`. NOT pushed — user runs `git pull` + restart on
   the VPS.
+
+## Fixed — 6 Dec 2026, 19:32 IST (typed /anime answers never reached the bot)
+
+### The bug (PROVEN, not a guess)
+Typing a season number or an episode range in the /anime flow (e.g. "18-21")
+got NO reply at all — button taps worked, typed text never did. Evidence:
+user typed "215 - 221" on 5 Dec 2026 and "18-21" three times on 6 Dec 2026
+(18:06, 18:17, 19:30 IST), no reply each time.
+
+Root cause: Pyrogram 2.0.106's dispatcher runs only the FIRST matching
+handler in a group — after a handler runs it `break`s, unless the handler
+raises `ContinuePropagation` (verified from the wheel source, and the same
+holds for Kurigram 2.2.28 on the VPS). Registration order
+(bot/handlers/__init__.py imports input.py before anime.py) is:
+1. `handle_text_input` (input.py), 2. `auto_url_handler` (input.py),
+3. `anime_text_input` (anime.py). All three share the filter
+`filters.text & filters.private & ~filters.command(ALL_COMMANDS)`, so ANY
+plain private text matched handler 1 first. When the text was not a URL /
+rename-wait / meta-wait, handler 1 silently fell off the end and returned
+None — the dispatcher broke, and `anime_text_input` NEVER ran. (The /log
+bug fixed in the previous section was the same first-match-wins rule, but
+with a missing exclusion; this one is the fallthrough of a handler that
+does match.)
+
+### The fix — Pyrogram's own mechanism, ContinuePropagation
+- `bot/handlers/users/input.py` only (1 file):
+  - `from pyrogram import ContinuePropagation, filters`.
+  - `handle_text_input`: at the end, on the fallthrough path where NONE of
+    its branches handled the message (not a URL, no rename-wait, no
+    meta-wait), `raise ContinuePropagation` so the dispatcher moves on to
+    the next handler. Its handled branches (URL -> handle_url, rename-wait,
+    meta-wait incl. the "Time ran out" replies) still `return` normally,
+    so a handled message still stops there — correct.
+  - `auto_url_handler`: after the URL check, when the text is NOT a URL,
+    `raise ContinuePropagation`. When it IS a URL it still calls
+    handle_url and returns normally.
+- `anime_text_input` untouched (it is the last text handler; nothing after
+  it needs the text). No filter, exclusion list, cmd_log, or delivery-choice
+  code changed.
+- Text-handler audit (every `on_message` in the codebase): the ONLY
+  `filters.text` message handlers are these three. All other on_message
+  handlers are `filters.command(...)` (excluded from the text handlers by
+  ALL_COMMANDS, so they never compete for plain text), plus one
+  `filters.photo` handler (anime.py, thumbs) and one `filters.document`
+  handler (admin/restore.py — untouched, not read). Nothing else can
+  silently fall through on text another handler needs.
+
+### Verified (test /tmp/test_continue_propagation.py, real Pyrogram 2.0.106)
+Dispatch simulation using the REAL filter objects
+(`filters.text & filters.private & ~filters.command(ALL_COMMANDS)`,
+ALL_COMMANDS imported from the real bot file) and REAL Pyrogram Message
+objects, with the dispatcher's real loop semantics (first-match-wins;
+ContinuePropagation continues; anything else breaks). 10 checks, 0 failed:
+- OLD behaviour, "18-21": only handle_text_input runs, anime handler
+  never reached (bug reproduced).
+- NEW behaviour, "18-21": reaches anime_text_input (3rd handler).
+- NEW behaviour, URL text: first handler handles it, later ones do NOT run.
+- NEW behaviour, "/log": NO text handler matches (command excluded).
+- NEW behaviour, rename wait open: handled by first handler only (handled
+  branches still stop propagation).
+- NEW behaviour, season digit "2": reaches anime_text_input.
+- AST check on the real fixed input.py: both handlers contain a top-level
+  `raise ContinuePropagation`, and the import is present.
+- Kurigram compatibility checked from the kurigram-2.2.28 wheel:
+  ContinuePropagation is exported and the dispatcher has the same
+  break-after-first-handler semantics, so the fix works on the VPS runtime.
+- `py_compile` OK on the changed file. Files: changed
+  `bot/handlers/users/input.py`, `REFACTOR_NOTES.md`. NOT pushed — user
+  runs `git pull` + restart on the VPS. After pull+restart, typing "18-21"
+  in the /anime flow must reach the delivery-choice prompt.

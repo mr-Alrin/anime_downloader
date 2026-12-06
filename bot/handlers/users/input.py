@@ -1,7 +1,7 @@
 
 import time
 
-from pyrogram import filters
+from pyrogram import ContinuePropagation, filters
 
 from bot.bot_instance import bot
 from bot.database import db, save_db
@@ -118,6 +118,12 @@ Tag: `{text}`
 ━━━━━━━━━━━━━━━━━━━━━━
 """), reply_markup=btns)
         return
+
+    # Nothing here handled this message (not a link, and no rename or
+    # tag wait was open). Let the next handler see it: Pyrogram stops
+    # after the first matching handler, so without this the typed
+    # /anime answers never reach anime_text_input.
+    raise ContinuePropagation
 
 
 
@@ -247,3 +253,9 @@ async def auto_url_handler(c, m):
     text = m.text.strip()
     if text.startswith("http://") or text.startswith("https://"):
         await handle_url(c, m)
+        return
+
+    # Not a link. Let the next handler see it: Pyrogram stops after
+    # the first matching handler, so without this the typed /anime
+    # answers never reach anime_text_input.
+    raise ContinuePropagation
