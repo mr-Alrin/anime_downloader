@@ -114,6 +114,17 @@ class Task:
         # never asks): channel_only + per-anime channel lookup decide.
         self.delivery_mode = None
 
+        # Quality top-up (6 Dec 2026): this task exists only to fetch
+        # qualities the source added after the episode was first
+        # delivered. process_task skips the episode-level file-store
+        # short-circuit for it, Downloader skips qualities that are
+        # already in the channel, and it never runs the cross-source
+        # fallback chain (AnimeSalt would re-post stored qualities).
+        self.topup = False
+        # Set by Downloader when the source page offers only qualities
+        # that are already stored: nothing new to fetch.
+        self.topup_nothing_new = False
+
 
         self.batch_mode = False
         self.current_episode = 0

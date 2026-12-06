@@ -45,7 +45,14 @@ async def fetch_soup(url, headers=None, timeout=20):
     return None
 
 
-def scan_quality_links(soup, found_links, downloaded_qualities, allow_fhd, skip_rare, tag="✅"):
+def scan_quality_links(soup, found_links, downloaded_qualities, allow_fhd, skip_rare, tag="✅", seen=None):
+    """Collect (quality, href) pairs from <a> tags.
+
+    `seen` (optional set) records EVERY quality the page lists, even
+    ones already in downloaded_qualities — the top-up path uses it to
+    tell "the page offers only qualities we already have" apart from
+    "the page could not be read at all".
+    """
     for link in soup.find_all("a", href=True):
         try:
             text = (link.get_text() or "").strip().lower()
@@ -68,9 +75,12 @@ def scan_quality_links(soup, found_links, downloaded_qualities, allow_fhd, skip_
                 quality = "360p"
 
 
-            if quality and quality not in downloaded_qualities:
-                if href not in [x[1] for x in found_links]:
-                    found_links.append((quality, href))
-                    print(f"      {tag} {quality}: {href[:50]}")
+            if quality:
+                if seen is not None:
+                    seen.add(quality)
+                if quality not in downloaded_qualities:
+                    if href not in [x[1] for x in found_links]:
+                        found_links.append((quality, href))
+                        print(f"      {tag} {quality}: {href[:50]}")
         except Exception:
             pass

@@ -5,6 +5,7 @@
 
 
 import asyncio
+import json
 import os
 import subprocess
 
@@ -25,6 +26,114 @@ def validate_file(path):
         return True, "OK"
     except Exception as e:
         return False, str(e)
+
+
+# Web-playable transcode (6 Dec 2026): one transcode at a time — the
+# VPS is small and a second parallel libx264 run would starve the
+# downloads/uploads.
+_TRANSCODE_SEM = asyncio.Semaphore(1)
+
+WEB_VIDEO_CODEC = "h264"
+WEB_AUDIO_CODECS = {"aac", "mp3"}
+
+
+def probe_codecs(path):
+    """(video_codec, audio_codec) via ffprobe, or (None, None).
+
+    audio is None when the file has no audio stream at all. Codec
+    names are lowercased ('h264', 'hevc', 'aac', 'opus', ...).
+    """
+    try:
+        result = subprocess.run(
+            [FFPROBE_BIN, "-v", "quiet", "-print_format", "json",
+             "-show_streams", path],
+            capture_output=True, text=True, timeout=30,
+        )
+        data = json.loads(result.stdout)
+        video = audio = None
+        for stream in data.get("streams", []):
+            if stream.get("codec_type") == "video" and video is None:
+                video = (stream.get("codec_name") or "").lower()
+            elif stream.get("codec_type") == "audio" and audio is None:
+                audio = (stream.get("codec_name") or "").lower()
+        return video, audio
+    except Exception as e:
+        print(f"   ⚠️ Probe failed for {os.path.basename(path)}: {e}")
+        return None, None
+
+
+def _remove_quiet(path):
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        pass
+
+
+async def ensure_web_playable(path):
+    """Make one file playable on Telegram Web (H.264 video + AAC audio).
+
+    Telegram Web can only play what the browser decodes. A file whose
+    video is HEVC (or whose audio is not AAC/MP3) uploads fine but
+    shows "Unfortunately, this video can't be played on Telegram Web"
+    (Blue Box S2 E09, 6 Dec 2026). H.264+AAC files pass through
+    untouched. Anything else is re-encoded in place (libx264 crf 20,
+    veryfast + AAC, faststart) and the same path is returned, so
+    filenames, captions and file-store keys never change. Subtitle
+    streams are dropped on purpose: copying them into MP4 fails for
+    most subtitle codecs, and a failed transcode must never lose the
+    episode. If ffprobe/ffmpeg is missing or the transcode fails, the
+    ORIGINAL file is returned — the episode is never failed because
+    of this step.
+    """
+    try:
+        video, audio = probe_codecs(path)
+        if video is None:
+            print(f"   ⚠️ Web-play check: cannot probe {os.path.basename(path)} — uploading as-is")
+            return path
+        if video == WEB_VIDEO_CODEC and (audio is None or audio in WEB_AUDIO_CODECS):
+            return path
+        print(f"   🎬 Web-play: {os.path.basename(path)} is {video}/{audio or 'no-audio'} — re-encoding to H.264+AAC...")
+        tmp = os.path.join(os.path.dirname(path), f".web_{os.path.basename(path)}")
+        if not tmp.lower().endswith(".mp4"):
+            tmp = os.path.splitext(tmp)[0] + ".mp4"
+        cmd = [FFMPEG_BIN, "-y", "-i", path, "-map", "0:v:0"]
+        if audio is not None:
+            cmd += ["-map", "0:a"]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-c:a", "aac", "-b:a", "160k",
+                "-movflags", "+faststart", tmp]
+        async with _TRANSCODE_SEM:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, _stderr = await asyncio.wait_for(proc.communicate(), timeout=1800)
+            except asyncio.TimeoutError:
+                try:
+                    proc.kill()
+                    await asyncio.wait_for(proc.wait(), timeout=10)
+                except Exception:
+                    pass
+                print("   ⚠️ Web-play: transcode timed out — uploading original")
+                _remove_quiet(tmp)
+                return path
+            except Exception as e:
+                print(f"   ⚠️ Web-play: transcode failed ({e}) — uploading original")
+                _remove_quiet(tmp)
+                return path
+            if proc.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) <= 1024:
+                print(f"   ⚠️ Web-play: ffmpeg failed (rc={proc.returncode}) — uploading original")
+                _remove_quiet(tmp)
+                return path
+        os.replace(tmp, path)
+        print(f"   ✅ Web-play: re-encoded to H.264+AAC: {os.path.basename(path)}")
+        return path
+    except Exception as e:
+        print(f"   ⚠️ Web-play check failed ({e}) — uploading original")
+        return path
 
 
 

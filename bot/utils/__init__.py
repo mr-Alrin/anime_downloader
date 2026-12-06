@@ -37,6 +37,7 @@ from .files import (
     check_video_valid_ffmpeg,
     ensure_all_mp4,
     ensure_mp4_extension,
+    ensure_web_playable,
     extract_zip_file,
     is_video_file,
     is_zip_file,

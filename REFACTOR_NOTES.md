@@ -716,3 +716,102 @@ equivalent to stock Pyrogram 2.0.106 earlier). 32 checks, 0 failed:
   `REFACTOR_NOTES.md`. NOT pushed — user runs `git pull` + restart
   on the VPS. After pull+restart, `/links naruto shippuden` must
   reply with the three site links plus the format example.
+
+## Automatic quality top-up + web-playable transcode (6 Dec 2026, 20:50 IST)
+
+### Bug 1 — monitor delivers only the qualities that exist at scan time
+Overgeared S01E11: monitor detected it, channel got ONLY 360p; Blue
+Box got all 3 qualities because all 3 were already up when it was
+grabbed. Root cause, proven from code: `monitor.py` saves
+`last_episode` BEFORE queueing the download task, so the episode is
+never revisited; `Downloader.download()` only fetches qualities the
+Swift multiquality page offers AT SCAN TIME (`offered_qualities`).
+Sites publish 360p first and add 720p/1080p later, so an episode
+grabbed early "succeeds" with just 360p and nobody ever comes back.
+
+Fix — automatic top-up, no manual work:
+- `bot/services/workers/monitor.py`: once an hour (`_topup_check()`,
+  called at the end of each monitor cycle) re-checks episodes
+  delivered in the last 24h with fewer than 3 qualities stored for
+  their channel (derived from `db['file_store']` entries: key
+  `slug|s<season>e<episode>|<quality>`, `saved_at`, `channel_id`).
+  At most 3 episodes per run, at most one top-up per episode+channel
+  per 12h (recorded in `db['topup_queued']`). For each candidate it
+  re-finds the episode URL (Toono first, then RareAnimes — AnimeSalt
+  is deliberately skipped, its downloader has no per-quality store
+  skip) and queues a top-up `Task` (`task.topup = True`) to the same
+  channel (matched per subscriber, per-user channels respected).
+- `bot/database.py`: `Task.topup` and `Task.topup_nothing_new` flags.
+- `bot/services/workers/tasks.py`: top-up tasks skip the
+  episode-level file-store short-circuit (`_cached = None` when
+  `task.topup`), never run the cross-source fallback chain (AnimeSalt
+  would re-post stored qualities), and fail quietly (log only, no
+  "Download didn't work" DM spam) via the `_fail()` helper. When the
+  source offers only stored qualities, the task completes quietly as
+  a no-op (`topup_nothing_new`).
+- `bot/services/scrapers/aria_downloader.py`: for top-up tasks,
+  `Downloader.download()` seeds `downloaded_qualities` from the
+  file-store (`_stored_qualities_for_task`, exact per-quality lookups
+  via new `lookup_file_entry_exact` in `bot/utils/file_store.py` —
+  the plain lookup falls back to other qualities, which would be
+  wrong here), so stored qualities are never re-downloaded or
+  re-posted. `scan_quality_links` gained an optional `seen` set
+  (`bot/services/scrapers/http.py`) recording every quality the page
+  lists; when the page lists only stored qualities, the Selenium
+  fallback is skipped and `task.topup_nothing_new` is set.
+- Manual /anime and /batch paths are unchanged (same short-circuit,
+  same fallback chain). Fully-delivered episodes trigger no top-up.
+
+### Bug 2 — videos that won't play on Telegram Web
+Blue Box S2 E09: Telegram Web shows exactly "Unfortunately, this
+video can't be played on Telegram Web. Try opening it with our
+desktop app instead." Desktop/phone apps play it. Root cause:
+Telegram Web can only play what the browser decodes (H.264 + AAC in
+MP4); that error means the file's codec isn't web-playable — almost
+certainly HEVC/H.265 from the source. `validate_file` only checked
+size + extension, never the codec, and the bot uploaded with
+`supports_streaming=True` and no codec handling anywhere.
+
+Fix — codec check + transcode before upload:
+- `bot/utils/files.py`: `probe_codecs()` (ffprobe) and
+  `ensure_web_playable()` — H.264+AAC files pass through untouched;
+  anything else is re-encoded in place (libx264 crf 20, veryfast +
+  AAC, faststart, same filename so captions/file-store keys never
+  change). Subtitle streams are dropped on purpose (copying them
+  into MP4 fails for most subtitle codecs). One global semaphore
+  (max 1 concurrent transcode) protects the small VPS. If
+  ffprobe/ffmpeg is missing or the transcode fails/times out, the
+  ORIGINAL file is returned — the episode is never failed because
+  of this step.
+- `bot/services/workers/tasks.py`: after `valid_files` is computed
+  and before upload, every file goes through `ensure_web_playable()`;
+  `task.file_sizes` is recomputed afterwards.
+- Already-posted Blue Box E09 is NOT fixed by this (the store holds
+  a `file_id`, not the file) — it stays unplayable on web unless
+  re-uploaded from a re-encoded file. Only newly uploaded episodes
+  get the fix.
+
+### Verified
+- `/tmp/test_topup.py` (real modules, Kurigram 2.2.28 venv, fake
+  local Swift page, fake db): 27 checks, 0 failed — candidate
+  selection (360p-only recent episode only; fully-delivered and
+  >24h-old episodes excluded), one top-up queued with the right
+  flags/channel/site, throttle + 12h requeue guard, Downloader
+  downloads ONLY 720p+1080p when 360p is stored / nothing + flag
+  when all 3 are stored / Juicy-only 720p, process_task bypass
+  (topup=True downloads + uploads the missing files; topup=False
+  control returns from the store without downloading).
+- `/tmp/test_web_playable.py` (real ffmpeg 8.1.2 + ffprobe, real
+  generated media): 22 checks, 0 failed — H.264+AAC untouched
+  (identical bytes), HEVC re-encoded to H.264+AAC in place,
+  H.264+Opus re-encoded (audio branch), non-video file unchanged,
+  missing ffprobe/ffmpeg keep the original, semaphore is 1.
+- `py_compile` OK on all changed files. Files changed:
+  `bot/utils/file_store.py`, `bot/services/scrapers/http.py`,
+  `bot/services/scrapers/aria_downloader.py`, `bot/database.py`,
+  `bot/utils/files.py`, `bot/utils/__init__.py`,
+  `bot/services/workers/tasks.py`, `bot/services/workers/monitor.py`,
+  `REFACTOR_NOTES.md`. NOT pushed — user runs `git pull` + restart
+  on the VPS. After pull+restart, Overgeared E11's missing qualities
+  should top up automatically in the channel within the next monitor
+  cycles, and newly uploaded episodes should play on Telegram Web.

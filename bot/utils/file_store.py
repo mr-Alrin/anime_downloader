@@ -100,6 +100,23 @@ def lookup_file_entry(slug, season, episode, quality=None):
     return None
 
 
+def lookup_file_entry_exact(slug, season, episode, quality):
+    """Entry stored under exactly this quality key, or None.
+
+    lookup_file_entry() falls back to other qualities when the asked
+    one misses — right for serving a file, wrong for asking "is THIS
+    quality already in the channel" (the top-up check must not mistake
+    a stored 720p for a stored 360p).
+    """
+    key = store_key(slug, season, episode, quality)
+    entry = _store().get(key)
+    if isinstance(entry, dict) and entry.get("file_id"):
+        entry = dict(entry)
+        entry["key"] = key
+        return entry
+    return None
+
+
 def drop_file_entry(key):
     store = _store()
     if key in store:

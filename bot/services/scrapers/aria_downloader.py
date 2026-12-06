@@ -32,6 +32,38 @@ def _is_juicy_link(link, referer):
         return False
 
 
+def _stored_qualities_for_task(task):
+    """Qualities already posted in the task's channel for this episode.
+
+    Exact per-quality file-store lookups (lookup_file_entry_exact —
+    the plain lookup falls back to other qualities, which would be
+    wrong here). Only the task's own channel counts: the same episode
+    in another user's channel does not skip anything. Returns a set
+    like {"360p", "720p"} (lowercase).
+    """
+    try:
+        from bot.utils.file_store import lookup_file_entry_exact
+        from bot.utils.anime_settings import normalize_slug
+        slug = getattr(task, "series_slug", None)
+        if not slug:
+            name = (getattr(task, "series_name", "") or "").strip()
+            slug = normalize_slug(name) if name else ""
+        season = getattr(task, "season", None)
+        episode = getattr(task, "episode", None)
+        channel_id = getattr(task, "anime_channel_id", None)
+        if not slug or not season or not episode or not channel_id:
+            return set()
+        found = set()
+        for q in ("360p", "480p", "720p", "1080p", "2160p"):
+            entry = lookup_file_entry_exact(slug, season, episode, q)
+            if entry and entry.get("channel_id") and int(entry["channel_id"]) == int(channel_id):
+                found.add(q)
+        return found
+    except Exception as e:
+        print(f"   ⚠️ Stored-quality check failed: {e}")
+        return set()
+
+
 def _fetch_site(url, referer):
     def _reg_domain(host):
         parts = (host or "").lower().split(".")
@@ -445,6 +477,22 @@ class Downloader:
         # A quality the source never offers is never expected, never
         # retried and never warned about (480p does not exist on Toono).
         offered_qualities = set()
+        # Every quality the source page lists, stored or not — the
+        # top-up path uses it to tell "page offers only qualities we
+        # already have" apart from "page could not be read".
+        page_offered = set()
+        # Top-up tasks (6 Dec 2026): the episode is already partly in
+        # its channel — only fetch qualities NOT in the file-store yet.
+        # Seeding downloaded_qualities makes every scan (HTTP, Juicy,
+        # Selenium) skip stored qualities, and the "all done" check
+        # treat them as done. Non-top-up tasks never consult the store
+        # here — their process_task short-circuit already handled
+        # cached episodes.
+        if getattr(self.task, "topup", False):
+            stored_qualities = _stored_qualities_for_task(self.task)
+            if stored_qualities:
+                print(f"   🗄️ Top-up: already in channel: {sorted(stored_qualities)} — skipping")
+                downloaded_qualities.update(stored_qualities)
 
 
         original_swift_url = swift
@@ -508,6 +556,7 @@ class Downloader:
                         scan_quality_links(
                             soup, found_links, downloaded_qualities,
                             allow_fhd=True, skip_rare=True, tag="✅",
+                            seen=page_offered,
                         )
 
 
@@ -530,6 +579,7 @@ class Downloader:
                                         scan_quality_links(
                                             iframe_soup, found_links, downloaded_qualities,
                                             allow_fhd=False, skip_rare=False, tag="[Iframe] ✅",
+                                            seen=page_offered,
                                         )
                                 except Exception:
                                     pass
@@ -558,6 +608,7 @@ class Downloader:
                             )
                             if ju_links:
                                 for q, u in ju_links:
+                                    page_offered.add(q)
                                     if q not in downloaded_qualities and u not in [
                                         x[1] for x in found_links
                                     ]:
@@ -578,7 +629,11 @@ class Downloader:
 
 
 
-                    if not found_links and not selenium_tried:
+                    # Top-up tasks: the Swift page was read and lists
+                    # only qualities already in the channel — a browser
+                    # pass would find the same links, so skip Selenium.
+                    _topup_only_stored = getattr(self.task, "topup", False) and bool(page_offered)
+                    if not found_links and not selenium_tried and not _topup_only_stored:
                         selenium_tried = True
                         print("   🌐 HTTP found nothing — trying Selenium fallback...")
                         try:
@@ -596,6 +651,7 @@ class Downloader:
                             )
                             if se_links:
                                 for q, u in se_links:
+                                    page_offered.add(q)
                                     if q not in downloaded_qualities and u not in [
                                         x[1] for x in found_links
                                     ]:
@@ -604,6 +660,8 @@ class Downloader:
                                     save_cookies_netscape(se_cookies, cookie_file)
                         except Exception as e:
                             print(f"   ❌ Selenium fallback error: {e}")
+                    elif not found_links and _topup_only_stored:
+                        print("   ⏭️ Top-up: page lists only stored qualities — skipping Selenium")
 
 
 
@@ -751,6 +809,14 @@ class Downloader:
                 except Exception:
                     pass
 
+            # Top-up bookkeeping: if nothing was downloaded and the
+            # source page only offers qualities that are already
+            # stored, there is nothing new to fetch — the caller
+            # treats this as a quiet no-op, not a failure.
+            if getattr(self.task, "topup", False) and not files and page_offered and page_offered <= downloaded_qualities:
+                self.task.topup_nothing_new = True
+                print(f"   🗄️ Top-up: nothing new — page offers only {sorted(page_offered)}, all stored")
+
             self.task.files = files
             print(f"   🎉 Total: {len(files)} files, Done: {downloaded_qualities}")
             return files
@@ -758,4 +824,6 @@ class Downloader:
         except Exception as e:
             print(f"[{self.task.task_id}] ❌ CRITICAL: {e}")
             traceback.print_exc()
+            if getattr(self.task, "topup", False) and not files and page_offered and page_offered <= downloaded_qualities:
+                self.task.topup_nothing_new = True
             return files

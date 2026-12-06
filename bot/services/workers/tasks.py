@@ -15,7 +15,7 @@ from bot.config import MAX_FILE_SIZE, FILE_CLEANUP_TIME
 from bot.database import active_downloads
 from bot.utils import (
     fmt_bytes, clean_name,
-    ensure_all_mp4, process_downloaded_file,
+    ensure_all_mp4, ensure_web_playable, process_downloaded_file,
     split_video, validate_file, detect_website,
     parse_filename, get_real_quality
 )
@@ -300,6 +300,18 @@ async def process_task(task, st):
         def is_cancelled():
             return task.cancelled
 
+        async def _fail(msg):
+            # Top-up tasks run in the background — a failure is logged,
+            # never messaged to the user (no "Download didn't work"
+            # spam in DM for a silent quality re-check).
+            if getattr(task, "topup", False):
+                print(f"   🔄 Top-up failed quietly: {msg}")
+                task.status = "failed"
+                return False
+            await st.update(font(msg))
+            task.status = "failed"
+            return False
+
 
         site_key, site_data = detect_website(task.url)
 
@@ -328,7 +340,14 @@ async def process_task(task, st):
             _slug = getattr(task, "series_slug", None) or _slug_for_task(task)
             _season = getattr(task, "season", None)
             _ep = getattr(task, "episode", None)
-            _cached = lookup_file_entry(_slug, _season, _ep) if (_slug and _season and _ep) else None
+            # Top-up tasks (6 Dec 2026) skip the episode-level
+            # short-circuit below: the episode IS already partly in
+            # the channel — that is the point. Fetching the missing
+            # qualities is the job; any cached quality would end the
+            # task here as "already in channel".
+            _cached = None if getattr(task, "topup", False) else (
+                lookup_file_entry(_slug, _season, _ep) if (_slug and _season and _ep) else None
+            )
             if _cached:
                 _ch = _resolve_ch(getattr(task, "series_name", None), _slug, user_id=getattr(task, "user_id", None))
                 if not _ch and getattr(task, "anime_channel_id", None):
@@ -515,26 +534,25 @@ async def process_task(task, st):
                 if not hidden:
                     # Toono gave no hidden link (the Ep 208-225 failure).
                     # Fallback chain: RareAnimes, then AnimeSalt.
-                    salt_files = await _try_fallback_chain(task, st, "Link not found")
+                    # Top-up tasks never run the fallback chain: AnimeSalt
+                    # has no per-quality store skip, so it would re-post
+                    # qualities that are already in the channel.
+                    salt_files = None if getattr(task, "topup", False) else await _try_fallback_chain(task, st, "Link not found")
                     if not salt_files:
-                        await st.update(font("❌ **Didn't work: no link found**"))
-                        task.status = "failed"
-                        return False
+                        return await _fail("❌ **Didn't work: no link found**")
                 else:
                     swift = await res.get_swift(hidden)
                     if not swift:
-                        salt_files = await _try_fallback_chain(task, st, "Player URL not found")
+                        salt_files = None if getattr(task, "topup", False) else await _try_fallback_chain(task, st, "Player URL not found")
                         if not salt_files:
-                            await st.update(font("❌ **Didn't work: no player link found**"))
-                            task.status = "failed"
-                            return False
+                            return await _fail("❌ **Didn't work: no player link found**")
 
             if salt_files:
                 files = salt_files
             else:
                 dl = Downloader(task, st)
                 files = await dl.download(swift)
-                if not files and site_key in ("toono", "rareanimes"):
+                if not files and site_key in ("toono", "rareanimes") and not getattr(task, "topup", False):
                     # Swift resolved but the scan found 0 files (Ep 215:
                     # hidden link extracted fine, Juicy player read timed
                     # out, Selenium found no download buttons, 3 scan
@@ -561,9 +579,13 @@ Sites that work: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
             return False
 
         if not files:
-            await st.update(font("❌ **Download didn't work: nothing came through**"))
-            task.status = "failed"
-            return False
+            if getattr(task, "topup_nothing_new", False):
+                # The source offers only qualities already in the
+                # channel — nothing to do, and not a failure.
+                print("   🗄️ Top-up: nothing new for this episode")
+                task.status = "completed"
+                return True
+            return await _fail("❌ **Download didn't work: nothing came through**")
 
         processed_files = []
         for f in files:
@@ -596,6 +618,16 @@ Sites that work: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
         final_files = ensure_all_mp4(final_files)
         task.files = final_files
         valid_files = [f for f in final_files if validate_file(f)[0]]
+        task.valid_files = valid_files
+        task.file_sizes = {f: os.path.getsize(f) for f in valid_files if os.path.exists(f)}
+
+        # Web-playable codecs (6 Dec 2026): Telegram Web cannot play
+        # HEVC — the file uploads fine but shows "can't be played on
+        # Telegram Web" (Blue Box S2 E09). Re-encode non-H.264/AAC
+        # files to H.264+AAC in place; H.264+AAC files pass through
+        # untouched, and a failed transcode never fails the episode
+        # (the original is kept).
+        valid_files = [await ensure_web_playable(f) for f in valid_files]
         task.valid_files = valid_files
         task.file_sizes = {f: os.path.getsize(f) for f in valid_files if os.path.exists(f)}
 
