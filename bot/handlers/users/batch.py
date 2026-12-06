@@ -271,7 +271,7 @@ Use: `1-5`, `Ep 1-5` or `S01 Ep 1-5`
         # task in process_batch), so upload does not depend on fuzzy
         # name matching at upload time.
         from bot.utils.anime_settings import resolve_anime_channel
-        _ch = resolve_anime_channel(title, _m.group(1) if _m else None) if title else None
+        _ch = resolve_anime_channel(title, _m.group(1) if _m else None, user_id=uid) if title else None
         if _ch:
             task.channel_only = True
             task.anime_channel_id = _ch["id"]

@@ -180,7 +180,12 @@ class ChannelUploadMixin:
             return None
 
         series = (anime_name or getattr(self.task, "series_name", "") or "").strip()
-        rename_template = anime_rename(normalize_slug(series))
+        # Rename template belongs to the task REQUESTER (the channel
+        # owner), not the DM recipient passed as user_id.
+        rename_template = anime_rename(
+            normalize_slug(series),
+            user_id=getattr(self.task, "user_id", user_id),
+        )
         fname = channel_filename(series, season, episode, quality, language, rename_template)
         # Size/duration come from the actual file being uploaded, so the
         # box caption never shows a literal {SZ} / {D}.

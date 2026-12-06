@@ -224,6 +224,7 @@ class Uploader(ChannelUploadMixin):
                     display_name,
                     anime,
                     clean_file,
+                    user_id=self.task.user_id,
                 )
                 if per_anime_channel is None and getattr(self.task, 'anime_channel_id', None):
                     per_anime_channel = {
@@ -231,7 +232,7 @@ class Uploader(ChannelUploadMixin):
                         'name': display_name,
                     }
                 if per_anime_channel is None:
-                    per_anime_channel = anime_channel(anime_slug)
+                    per_anime_channel = anime_channel(anime_slug, user_id=self.task.user_id)
                 channel_only = getattr(self.task, 'channel_only', False) or bool(per_anime_channel)
                 if not hasattr(self.task, 'channel_uploaded'):
                     self.task.channel_uploaded = False
@@ -298,7 +299,7 @@ class Uploader(ChannelUploadMixin):
 
                 # Per-anime rename template (set with /set_rename) wins
                 # over the default filename for this anime.
-                rename_template = anime_rename(anime_slug)
+                rename_template = anime_rename(anime_slug, user_id=self.task.user_id)
                 if rename_template:
                     rendered = apply_rename_template(
                         rename_template, display_name,
@@ -457,9 +458,10 @@ class Uploader(ChannelUploadMixin):
             for sub in unique_subscribers:
                 uid, cid = sub['user_id'], sub['chat_id']
                 thumb = None
-                # Per-anime thumbnail (set with /set_thumb) wins.
+                # Per-anime thumbnail (set with /set_thumb) wins — the
+                # SUBSCRIBER's own thumb, not the requester's.
                 anime_slug = normalize_slug(display_name) or normalize_slug(self.task.series_name)
-                per_anime_thumb = anime_thumb_path(anime_slug)
+                per_anime_thumb = anime_thumb_path(anime_slug, user_id=uid)
                 if per_anime_thumb:
                     thumb = per_anime_thumb
                 elif uid in db.get('thumbnails', {}) and db['thumbnails'][uid]:

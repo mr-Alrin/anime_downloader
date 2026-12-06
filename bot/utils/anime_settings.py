@@ -1,15 +1,29 @@
-"""Per-anime settings, keyed by normalized anime slug.
+"""Per-anime settings, PER USER (6 Dec 2026).
 
-Reuses the existing db dicts (all keyed by slug — a string — while the
-old per-user entries use int user ids, so the two never collide):
-- db['channels'][slug]   = {'id': int, 'name': str, 'set_by': int}
-- db['thumbnails'][slug] = {'file_id': str, 'path': str, 'name': str}
-- db['rename_rules'][slug] = template string with {season} {episode}
-  {quality} {audio} placeholders.
+Before 6 Dec 2026 these were GLOBAL by slug — one channel per anime
+for the whole bot. The owner set a channel for Black Clover / Naruto /
+Blue Box, and when a premium user requested the same anime the file
+went to the OWNER's channel. Now every user has their own settings:
 
-All access goes through these helpers so the key scheme lives in one
-place. Per-anime settings OVERRIDE the global defaults; they never
-replace them.
+- db['user_channels'][str(uid)][slug]      = {'id': int, 'name': str, 'set_by': int}
+- db['user_thumbnails'][str(uid)][slug]    = {'file_id': str, 'path': str, 'name': str}
+- db['user_rename_rules'][str(uid)][slug]  = template string
+
+Legacy global dicts (db['channels'], db['thumbnails'], db['rename_rules'])
+are kept only as a safety net for the OWNER: on first helper access,
+migrate_legacy_settings() moves the owner's legacy entries into his
+own user dicts and clears the moved keys. A user who never set a
+channel gets None (DM fallback) — NEVER the owner's channel.
+
+NOTE: the legacy dicts are shared with two older per-user systems
+that use the SAME dict names with int uid keys, and those are NOT
+touched by the migration:
+- db['thumbnails'][uid][name] = file_id  (generic custom thumbs,
+  customize.py / smart_thumb_match) — values are {name: file_id}
+  dicts, while per-anime entries are {file_id, path, name}.
+- db['rename_rules'][uid] = [strip patterns] (rename.py /
+  clean_unwanted_tags) — values are LISTS, while per-anime entries
+  are template STRINGS. Migration only moves str values.
 """
 
 import os
@@ -30,7 +44,140 @@ __all__ = [
     "set_anime_rename",
     "apply_rename_template",
     "resolve_anime_settings",
+    "migrate_legacy_settings",
 ]
+
+
+# Runs once per process, on first helper access.
+_migration_done = False
+
+
+def _is_owner_uid(uid):
+    """True when uid is the bot owner (db['owner_id'] from OWNER_ID)."""
+    if uid is None:
+        return False
+    owner = db.get("owner_id")
+    if owner is None:
+        return False
+    try:
+        return int(uid) == int(owner)
+    except (TypeError, ValueError):
+        return False
+
+
+def _user_channels():
+    if "user_channels" not in db or not isinstance(db["user_channels"], dict):
+        db["user_channels"] = {}
+    return db["user_channels"]
+
+
+def _user_thumbs():
+    if "user_thumbnails" not in db or not isinstance(db["user_thumbnails"], dict):
+        db["user_thumbnails"] = {}
+    return db["user_thumbnails"]
+
+
+def _user_renames():
+    if "user_rename_rules" not in db or not isinstance(db["user_rename_rules"], dict):
+        db["user_rename_rules"] = {}
+    return db["user_rename_rules"]
+
+
+def _channels():
+    if "channels" not in db or not isinstance(db["channels"], dict):
+        db["channels"] = {}
+    return db["channels"]
+
+
+def _thumbs():
+    if "thumbnails" not in db or not isinstance(db["thumbnails"], dict):
+        db["thumbnails"] = {}
+    return db["thumbnails"]
+
+
+def _renames():
+    if "rename_rules" not in db or not isinstance(db["rename_rules"], dict):
+        db["rename_rules"] = {}
+    return db["rename_rules"]
+
+
+def _per_user_dict(store, uid):
+    """The per-user sub-dict for uid (str key), creating it if needed."""
+    key = str(uid)
+    if key not in store or not isinstance(store[key], dict):
+        store[key] = {}
+    return store[key]
+
+
+def migrate_legacy_settings():
+    """Move legacy GLOBAL per-anime settings into the OWNER's user dicts.
+
+    Runs once per process (lazy, on first helper access). Only moves
+    entries the owner set before 6 Dec 2026 — slug-keyed per-anime
+    entries — and only where the owner has no entry for that slug yet.
+    The older per-user systems sharing these dict names (generic
+    thumbs under int uid keys, strip-rule lists under int uid keys)
+    are left exactly where they are. If owner_id is None, skips
+    entirely. After a successful move the legacy keys are cleared so
+    they can never leak to another user.
+    """
+    global _migration_done
+    if _migration_done:
+        return
+    _migration_done = True
+
+    owner = db.get("owner_id")
+    if owner is None:
+        return
+    owner_key = str(owner)
+
+    moved = 0
+    # Channels: slug -> {'id', 'name', ...}
+    legacy = _channels()
+    mine = _per_user_dict(_user_channels(), owner_key)
+    for slug in list(legacy.keys()):
+        entry = legacy.get(slug)
+        if isinstance(entry, dict) and entry.get("id"):
+            if slug not in mine:
+                mine[slug] = entry
+                moved += 1
+            del legacy[slug]
+    # Thumbnails: only per-anime entries {'file_id', 'path', 'name'}.
+    # Generic custom thumbs ({name: file_id} under int uid keys) stay.
+    legacy = _thumbs()
+    mine = _per_user_dict(_user_thumbs(), owner_key)
+    for key in list(legacy.keys()):
+        entry = legacy.get(key)
+        if (
+            isinstance(entry, dict)
+            and isinstance(entry.get("file_id"), str)
+            and isinstance(entry.get("path"), str)
+        ):
+            slug = normalize_slug(key)
+            if slug and slug not in mine:
+                mine[slug] = entry
+                moved += 1
+            del legacy[key]
+    # Rename templates: only str values (per-anime templates).
+    # Per-user strip-rule LISTS under int uid keys stay.
+    legacy = _renames()
+    mine = _per_user_dict(_user_renames(), owner_key)
+    for key in list(legacy.keys()):
+        entry = legacy.get(key)
+        if isinstance(entry, str) and entry.strip():
+            slug = normalize_slug(key)
+            if slug and slug not in mine:
+                mine[slug] = entry
+                moved += 1
+            del legacy[key]
+    if moved:
+        save_db()
+        print(f"   🔀 Migrated {moved} legacy per-anime setting(s) to owner {owner_key}")
+
+
+def _ensure_migrated():
+    if not _migration_done:
+        migrate_legacy_settings()
 
 
 def normalize_slug(name):
@@ -54,8 +201,8 @@ def _slug_tokens(slug):
     return [t for t in (slug or "").split("-") if t]
 
 
-def resolve_anime_channel(*names):
-    """Find a set channel for any of the given series names.
+def _find_channel_in(channels, names):
+    """The old global search, now run against ONE user's channel dict.
 
     Tries, in order, for each name:
     1. exact normalized slug,
@@ -65,7 +212,6 @@ def resolve_anime_channel(*names):
     4. any stored channel whose slug shares the first two tokens.
     Returns {'id': int, 'name': str} or None.
     """
-    channels = _channels()
     if not channels:
         return None
     suffixes = (
@@ -118,32 +264,37 @@ def resolve_anime_channel(*names):
     return None
 
 
-def anime_channel(slug):
-    """{'id': int, 'name': str} for this anime, or None.
+def resolve_anime_channel(*names, user_id=None):
+    """Find a set channel for any of the given series names, for ONE user.
+
+    Lookup order: the requester's own channels FIRST. If the requester
+    is the owner, the (normally empty after migration) legacy global
+    dict is also checked as a safety net. A non-owner who never set a
+    channel gets None — never the owner's channel. user_id=None means
+    "no requester known": legacy is checked (old behaviour) so a
+    missed call site still works instead of silently dropping to DM.
+    Returns {'id': int, 'name': str} or None.
+    """
+    _ensure_migrated()
+    if user_id is not None:
+        mine = _user_channels().get(str(user_id)) or {}
+        found = _find_channel_in(mine, names)
+        if found:
+            return found
+        if _is_owner_uid(user_id):
+            return _find_channel_in(_channels(), names)
+        return None
+    return _find_channel_in(_channels(), names)
+
+
+def anime_channel(slug, user_id=None):
+    """{'id': int, 'name': str} for this anime, for this user, or None.
 
     Now goes through resolve_anime_channel, so a finder title like
     'Naruto Shippūden — Hindi Watch/Download' still finds the channel
     set as 'Naruto Shippuden'.
     """
-    return resolve_anime_channel(slug)
-
-
-def _channels():
-    if "channels" not in db or not isinstance(db["channels"], dict):
-        db["channels"] = {}
-    return db["channels"]
-
-
-def _thumbs():
-    if "thumbnails" not in db or not isinstance(db["thumbnails"], dict):
-        db["thumbnails"] = {}
-    return db["thumbnails"]
-
-
-def _renames():
-    if "rename_rules" not in db or not isinstance(db["rename_rules"], dict):
-        db["rename_rules"] = {}
-    return db["rename_rules"]
+    return resolve_anime_channel(slug, user_id=user_id)
 
 
 def destination_display(task):
@@ -164,6 +315,7 @@ def destination_display(task):
             ch = resolve_anime_channel(
                 getattr(task, "series_name", None),
                 getattr(task, "series_slug", None),
+                user_id=getattr(task, "user_id", None),
             )
             ch_name = ch.get("name") if ch else None
         cid = str(ch_id)
@@ -175,19 +327,45 @@ def destination_display(task):
 
 
 def set_anime_channel(slug, channel_id, name, set_by=None):
+    """Save a channel for an anime, under the user who set it."""
     slug = normalize_slug(slug)
-    _channels()[slug] = {
+    entry = {
         "id": int(channel_id),
         "name": (name or slug).strip(),
         "set_by": set_by,
     }
+    if set_by is not None:
+        store = _per_user_dict(_user_channels(), str(set_by))
+    elif db.get("owner_id") is not None:
+        store = _per_user_dict(_user_channels(), str(db["owner_id"]))
+    else:
+        store = _channels()
+    store[slug] = entry
     save_db()
-    return _channels()[slug]
+    return store[slug]
 
 
-def anime_thumb_path(slug):
-    """Local thumbnail file for this anime, or None."""
+def anime_thumb_path(slug, user_id=None):
+    """Local thumbnail file for this anime, for this user, or None.
+
+    Per-user file (anime_<uid>_<slug>.jpg) first, then the per-user
+    stored entry, then — owner only — the legacy anime_<slug>.jpg
+    file / legacy entry as a safety net.
+    """
+    _ensure_migrated()
     slug = normalize_slug(slug)
+    if user_id is not None:
+        path = os.path.join(THUMB_DIR, f"anime_{user_id}_{slug}.jpg")
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            return path
+        entry = (_user_thumbs().get(str(user_id)) or {}).get(slug)
+        if isinstance(entry, dict):
+            p = entry.get("path")
+            if p and os.path.isfile(p) and os.path.getsize(p) > 0:
+                return p
+        if not _is_owner_uid(user_id):
+            return None
+    # Owner safety net (or no requester known): legacy locations.
     path = os.path.join(THUMB_DIR, f"anime_{slug}.jpg")
     if os.path.isfile(path) and os.path.getsize(path) > 0:
         return path
@@ -199,29 +377,52 @@ def anime_thumb_path(slug):
     return None
 
 
-def set_anime_thumb(slug, file_id, path, name):
+def set_anime_thumb(slug, file_id, path, name, user_id=None):
+    """Save a thumbnail for an anime, under the user who set it."""
     slug = normalize_slug(slug)
-    _thumbs()[slug] = {
+    entry = {
         "file_id": file_id,
         "path": path,
         "name": (name or slug).strip(),
     }
+    if user_id is not None:
+        store = _per_user_dict(_user_thumbs(), str(user_id))
+    elif db.get("owner_id") is not None:
+        store = _per_user_dict(_user_thumbs(), str(db["owner_id"]))
+    else:
+        store = _thumbs()
+    store[slug] = entry
     save_db()
-    return _thumbs()[slug]
+    return store[slug]
 
 
-def anime_rename(slug):
-    """Rename template string for this anime, or None."""
+def anime_rename(slug, user_id=None):
+    """Rename template string for this anime, for this user, or None."""
+    _ensure_migrated()
     slug = normalize_slug(slug)
+    if user_id is not None:
+        template = (_user_renames().get(str(user_id)) or {}).get(slug)
+        if isinstance(template, str) and template.strip():
+            return template
+        if not _is_owner_uid(user_id):
+            return None
+    # Owner safety net (or no requester known): legacy global template.
     template = _renames().get(slug)
     return template if isinstance(template, str) and template.strip() else None
 
 
-def set_anime_rename(slug, template):
+def set_anime_rename(slug, template, user_id=None):
+    """Save a rename template for an anime, under the user who set it."""
     slug = normalize_slug(slug)
-    _renames()[slug] = template.strip()
+    if user_id is not None:
+        store = _per_user_dict(_user_renames(), str(user_id))
+    elif db.get("owner_id") is not None:
+        store = _per_user_dict(_user_renames(), str(db["owner_id"]))
+    else:
+        store = _renames()
+    store[slug] = template.strip()
     save_db()
-    return _renames()[slug]
+    return store[slug]
 
 
 def apply_rename_template(template, series, season, episode, quality, audio):
@@ -258,12 +459,12 @@ def apply_rename_template(template, series, season, episode, quality, audio):
     return out
 
 
-def resolve_anime_settings(series_name):
+def resolve_anime_settings(series_name, user_id=None):
     """(slug, channel_dict_or_None, thumb_path_or_None, rename_or_None)."""
     slug = normalize_slug(series_name)
     return (
         slug,
-        anime_channel(slug),
-        anime_thumb_path(slug),
-        anime_rename(slug),
+        anime_channel(slug, user_id=user_id),
+        anime_thumb_path(slug, user_id=user_id),
+        anime_rename(slug, user_id=user_id),
     )

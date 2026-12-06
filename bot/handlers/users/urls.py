@@ -18,7 +18,7 @@ from bot.utils.font import font
 import re
 
 
-def _set_task_channel(task, title, url=""):
+def _set_task_channel(task, title, url="", user_id=None):
     """Attach the set channel to a direct-link task (5 Dec 2026).
 
     Direct links (Toono etc.) used to create tasks with NO channel
@@ -26,15 +26,19 @@ def _set_task_channel(task, title, url=""):
     The URL slug is tried too: e.g. Toono's title is 'Ranma ½'
     (slug 'ranma-1-2') but the channel was set as 'Ranma Half' —
     the episode URL '.../episode/ranma-half-1x10/' carries the
-    matching slug 'ranma-half'. Returns the channel dict or None.
+    matching slug 'ranma-half'. The channel is resolved for the
+    REQUESTER (task.user_id), never another user's channel.
+    Returns the channel dict or None.
     """
+    if user_id is None:
+        user_id = getattr(task, "user_id", None)
     candidates = [t for t in [title] if t]
     if url:
         m = re.search(r"/(?:series|episode|movies?)/([a-z0-9]+(?:-[a-z0-9]+)*?)(?:-\d+x\d+)?/?(?:$|[?#])", url.lower())
         if m:
             task.series_slug = m.group(1)
             candidates.append(m.group(1))
-    ch = resolve_anime_channel(*candidates) if candidates else None
+    ch = resolve_anime_channel(*candidates, user_id=user_id) if candidates else None
     if ch:
         task.anime_channel_id = ch["id"]
         task.channel_only = True
@@ -280,7 +284,7 @@ async def handle_url(c, m):
                 # the channel up only from the downloaded (MEGA) filename,
                 # which does not slug-match 'Naruto Shippuden', so these
                 # episodes went to DM even though a channel was set.
-                _ch = resolve_anime_channel(series_name)
+                _ch = resolve_anime_channel(series_name, user_id=uid)
                 if _ch:
                     task.anime_channel_id = _ch["id"]
                     task.channel_only = True
@@ -321,7 +325,7 @@ async def handle_url(c, m):
                 task.season = last_season
                 task.episode = latest_ep
                 task.site_key = 'animesalt'
-                _ch = resolve_anime_channel(title)
+                _ch = resolve_anime_channel(title, user_id=uid)
                 if _ch:
                     task.anime_channel_id = _ch["id"]
                     task.channel_only = True

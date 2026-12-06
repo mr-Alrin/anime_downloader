@@ -266,7 +266,7 @@ async def process_task(task, st):
             _ep = getattr(task, "episode", None)
             _cached = lookup_file_entry(_slug, _season, _ep) if (_slug and _season and _ep) else None
             if _cached:
-                _ch = _resolve_ch(getattr(task, "series_name", None), _slug)
+                _ch = _resolve_ch(getattr(task, "series_name", None), _slug, user_id=getattr(task, "user_id", None))
                 if not _ch and getattr(task, "anime_channel_id", None):
                     _ch = {"id": getattr(task, "anime_channel_id", None)}
                 if _ch and _cached.get("channel_id") and int(_cached["channel_id"]) == int(_ch["id"]):

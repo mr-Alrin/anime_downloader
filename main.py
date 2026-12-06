@@ -41,11 +41,33 @@ async def main():
     print(f"👑 Owner: {db['owner_id']}")
     print(f"📊 Users: {len(db['users'])} | Series: {len(db['monitored'])}")
 
-
-
-
-
-
+    # Single-process guard (6 Dec 2026): two bots on one session/DB
+    # freeze each other (seen twice: duplicate PIDs fighting over the
+    # same Telegram session + sqlite DB). bot.pid lives in BASE_DIR;
+    # a stale PID (dead process, e.g. after pkill -9) never blocks.
+    _pid_file = os.path.join(BASE_DIR, "bot.pid")
+    try:
+        if os.path.isfile(_pid_file):
+            with open(_pid_file) as _pf:
+                _old_pid = int(_pf.read().strip())
+            try:
+                os.kill(_old_pid, 0)
+                print(f"❌ Another bot is already running (PID {_old_pid}). Exiting.")
+                sys.exit(1)
+            except ProcessLookupError:
+                pass  # stale pid file, safe to continue
+            except PermissionError:
+                print(f"❌ Another bot is already running (PID {_old_pid}). Exiting.")
+                sys.exit(1)
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    try:
+        with open(_pid_file, "w") as _pf:
+            _pf.write(str(os.getpid()))
+    except Exception as e:
+        print(f"⚠️ Could not write pid file: {e}")
 
     await client.start()
     me = await client.get_me()
@@ -71,6 +93,34 @@ async def main():
             _types.BotCommand("l0", _font("Leech a direct link")),
             _types.BotCommand("thum", _font("Set a thumbnail (reply to image)")),
             _types.BotCommand("setcaption", _font("Set a custom caption")),
+            _types.BotCommand("delcaption", _font("Delete your custom caption")),
+            _types.BotCommand("seecaption", _font("See your custom caption")),
+            _types.BotCommand("del", _font("Delete a monitored anime")),
+            _types.BotCommand("time", _font("Set monitor check interval")),
+            _types.BotCommand("dashboard", _font("Bot dashboard and stats")),
+            _types.BotCommand("delthum", _font("Delete a custom thumbnail")),
+            _types.BotCommand("seethum", _font("See your custom thumbnails")),
+            _types.BotCommand("cleanup", _font("Cleanup your data")),
+            _types.BotCommand("free", _font("Open bot for all users")),
+            _types.BotCommand("unfree", _font("Close bot to premium only")),
+            _types.BotCommand("pm", _font("Give premium to a user")),
+            _types.BotCommand("pm_remov", _font("Remove premium from a user")),
+            _types.BotCommand("pmlist", _font("List premium users")),
+            _types.BotCommand("admin", _font("Admin panel")),
+            _types.BotCommand("radmin", _font("Remove an admin")),
+            _types.BotCommand("seeadmin", _font("List admins")),
+            _types.BotCommand("reset", _font("Reset bot data")),
+            _types.BotCommand("ban", _font("Ban a user")),
+            _types.BotCommand("unban", _font("Unban a user")),
+            _types.BotCommand("seeban", _font("List banned users")),
+            _types.BotCommand("npcleanup", _font("Cleanup non-premium users")),
+            _types.BotCommand("gstatus", _font("Global bot status")),
+            _types.BotCommand("cleanupspace", _font("Clean download space")),
+            _types.BotCommand("broadcast", _font("Broadcast a message")),
+            _types.BotCommand("backup", _font("Backup the database")),
+            _types.BotCommand("restore", _font("Restore the database")),
+            _types.BotCommand("update", _font("Update bot from GitHub")),
+            _types.BotCommand("domain", _font("Change site domains")),
             _types.BotCommand("help", _font("All commands")),
         ])
         print("✅ Bot command menu set")
@@ -106,6 +156,11 @@ async def main():
 
     await idle()
     save_db()
+    try:
+        if os.path.isfile(_pid_file):
+            os.remove(_pid_file)
+    except Exception:
+        pass
     await client.stop()
 
 

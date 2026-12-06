@@ -80,7 +80,7 @@ MAX_QUEUE              = int(os.getenv("MAX_QUEUE", "20"))
 MIN_INTERVAL           = 2
 MAX_INTERVAL           = 60
 MAX_DOWNLOAD_WORKERS   = int(os.getenv("MAX_DOWNLOAD_WORKERS", "5"))
-MAX_UPLOAD_PARALLEL    = int(os.getenv("MAX_UPLOAD_PARALLEL", "5"))
+MAX_UPLOAD_PARALLEL    = int(os.getenv("MAX_UPLOAD_PARALLEL", "3"))
 MAX_BATCH_WORKERS      = int(os.getenv("MAX_BATCH_WORKERS", "3"))
 TOTAL_WORKERS          = MAX_DOWNLOAD_WORKERS + 1
 MAX_FILE_SIZE          = 1.9 * 1024 * 1024 * 1024
@@ -94,7 +94,10 @@ PROGRESS_UPDATE_INTERVAL  = 5
 FILE_CLEANUP_TIME         = 50
 THUMB_INACTIVE_DAYS       = 30
 WORKER_STUCK_TIME         = 9000
-MONITOR_NEW_EP_DELAY      = 420
+# 6 Dec 2026: was a hardcoded 420 (7 min) — monitor found a new
+# episode, said "Download starting in 7 minutes..." and then waited
+# 7 minutes before queuing it. Now 30s by default (env-overridable).
+MONITOR_NEW_EP_DELAY      = int(os.getenv("MONITOR_NEW_EP_DELAY", "30"))
 
 
 

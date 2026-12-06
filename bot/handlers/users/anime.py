@@ -286,7 +286,7 @@ async def _queue_anime_download(c, m, uid):
             f"No episodes `{start_ep} - {end_ep}` for `{title}` S`{season}`.",
         )), reply_markup=_nav_kb())
 
-    channel = anime_channel(slug)
+    channel = anime_channel(slug, user_id=uid)
     channel_only = bool(channel)
     st = Status(c, m.chat.id)
     try:
@@ -300,6 +300,9 @@ async def _queue_anime_download(c, m, uid):
             task.site_key = sess.get("site") or "toono"
             task.anime_flow = True
             task.channel_only = channel_only
+            if channel:
+                task.anime_channel_id = channel["id"]
+                task.channel_name = channel.get("name") or title
             ok, msg = add_to_queue("single", task, st)
             ep_text = f"`{ep}`"
         else:
@@ -310,6 +313,9 @@ async def _queue_anime_download(c, m, uid):
             task.site_key = sess.get("site") or "toono"
             task.anime_flow = True
             task.channel_only = channel_only
+            if channel:
+                task.anime_channel_id = channel["id"]
+                task.channel_name = channel.get("name") or title
             ok, msg = add_to_queue("batch", task, st, download_eps)
             ep_text = f"`{start_ep} - {end_ep}`"
     except Exception as e:
@@ -584,7 +590,7 @@ async def _pick_monitor_candidate(c, m, uid, idx):
         "subscribers": [{"user_id": uid, "chat_id": m.chat.id}],
     }
     save_db()
-    channel = anime_channel(slug)
+    channel = anime_channel(slug, user_id=uid)
     dest = f"Channel: `{channel['id']}`" if channel else "Your DM"
     await send_screen(c, m.chat.id, font(_screen(
         "Monitoring",
@@ -795,7 +801,7 @@ async def anime_text_input(c, m):
                 "Template needs `{season}` or `{episode}`.\n\n"
                 "Example:\n`[@ohk_shit] Name [S{season}E{episode}] [{quality}] [{audio}].mp4`",
             )), reply_markup=_nav_kb())
-        set_anime_rename(wait["slug"], text)
+        set_anime_rename(wait["slug"], text, user_id=uid)
         return await send_screen(c, m.chat.id, font(_screen(
             "Rename Set",
             f"Set successfully for `{wait['name']}`\n\n"
@@ -865,11 +871,11 @@ async def anime_photo_input(c, m):
     try:
         photo = m.photo
         file_id = photo.file_id
-        path = f"{THUMB_DIR}/anime_{wait['slug']}.jpg"
+        path = f"{THUMB_DIR}/anime_{uid}_{wait['slug']}.jpg"
         await c.download_media(file_id, file_name=path)
         if not (path and os.path.isfile(path)):
             return await m.reply(font("Could not save the image. Try again."))
-        set_anime_thumb(wait["slug"], file_id, path, wait["name"])
+        set_anime_thumb(wait["slug"], file_id, path, wait["name"], user_id=uid)
         await send_screen(c, m.chat.id, font(_screen(
             "Thumbnail Set",
             f"Image set for `{wait['name']}`.",

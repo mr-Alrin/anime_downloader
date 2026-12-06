@@ -131,7 +131,7 @@ async def process_batch(task, episodes, st):
                 # A batch needs its episodes in the anime's channel
                 # when the anime has a channel set (/set_channel).
                 needs_channel = bool(getattr(task, 'channel_only', False)) or bool(
-                    anime_channel(normalize_slug(task.series_name))
+                    anime_channel(normalize_slug(task.series_name), user_id=task.user_id)
                 )
                 if result and hasattr(ep_task, 'valid_files') and ep_task.valid_files:
                     if needs_channel and not getattr(ep_task, 'channel_uploaded', False):

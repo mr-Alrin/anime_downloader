@@ -180,6 +180,14 @@ async def monitor():
                     ep_nums = [ep['episode'] for ep in new_episodes]
 
                     ep_list_str = ', '.join(str(e) for e in ep_nums)
+                    # 6 Dec 2026: the delay text was hardcoded "7 minutes"
+                    # while the real delay is MONITOR_NEW_EP_DELAY (30s
+                    # by default now). Show the real value.
+                    if MONITOR_NEW_EP_DELAY < 60:
+                        _delay_text = f"{MONITOR_NEW_EP_DELAY} seconds"
+                    else:
+                        _mins = MONITOR_NEW_EP_DELAY // 60
+                        _delay_text = f"{_mins} minute{'s' if _mins != 1 else ''}"
                     for s in data['subscribers']:
                         try:
                             await bot.send_message(
@@ -190,7 +198,7 @@ async def monitor():
 📺 **{title}** • Season {new_season}
 🎬 Episodes: {ep_list_str} ({len(new_episodes)} new)
 
-⏳ Download starting in 7 minutes...
+⏳ Download starting in {_delay_text}...
 """)
                             )
                         except Exception as e:
@@ -221,12 +229,17 @@ async def monitor():
                                 user_task.episode = ep_num
                                 user_task.season = ep_info.get('season', monitored_season)
                                 user_task.site_key = ep_info.get('site_key') or site_key
-                                # If this anime has a channel set
-                                # (/set_channel), the episode goes there
-                                # and the DM is skipped.
-                                user_task.channel_only = bool(
-                                    anime_channel(normalize_slug(title))
+                                # Per-user channels (6 Dec 2026): the
+                                # episode goes to THIS subscriber's own
+                                # channel for the anime — never the
+                                # owner's or another subscriber's.
+                                _sub_ch = anime_channel(
+                                    normalize_slug(title), user_id=sub['user_id']
                                 )
+                                user_task.channel_only = bool(_sub_ch)
+                                if _sub_ch:
+                                    user_task.anime_channel_id = _sub_ch["id"]
+                                    user_task.channel_name = _sub_ch.get("name") or title
 
                                 if ep_data:
                                     user_task.episode_data = ep_data

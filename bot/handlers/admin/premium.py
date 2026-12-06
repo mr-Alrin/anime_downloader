@@ -71,13 +71,13 @@ Use: /start
         await m.reply(font("⚠️ User hasn't started bot"))
 
 
-@bot.on_message(filters.command("repm"))
+@bot.on_message(filters.command(["repm", "pm_remov"]))
 async def cmd_remove_premium(c, m):
     if not is_admin(m.from_user.id):
         return await m.reply(font("❌ Admin only"))
 
     if len(m.command) < 2:
-        return await m.reply(font("❌ Usage: `/repm <UserID>`"))
+        return await m.reply(font("❌ Usage: `/pm_remov <UserID>`"))
 
     try:
         target_id = int(m.command[1])
