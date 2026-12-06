@@ -525,3 +525,59 @@ restart on the VPS.
   `bot/database.py`, `bot/services/workers/uploader.py`, `batch.py`,
   `tasks.py`, `bot/utils/anime_settings.py`, `REFACTOR_NOTES.md`.
   NOT pushed — user runs `git pull` + restart on the VPS.
+
+## Fixed — 6 Dec 2026, 18:25 IST (/log swallowed + delivery buttons stacked/coloured)
+
+### Root cause of /log not working (PROVEN, not a guess)
+Pyrogram 2.0.106's dispatcher stops after the FIRST matching handler in a
+group (dispatcher.py: after a handler runs, `break`, unless
+ContinuePropagation). The free-text handler `handle_text_input` in
+`bot/handlers/users/input.py` is registered BEFORE `cmd_log`
+(`maintenance.py` is imported later in `bot/handlers/__init__.py`), and its
+filter `filters.text & filters.private & ~filters.command([...])` did NOT
+exclude 'log' — so sending /log matched that handler, which silently fell
+off the end with no reply, and `cmd_log` NEVER ran. Same latent bug for
+/help and /pm_remov (also missing from the exclusion lists). `cmd_log`
+itself was correct and is untouched.
+- Fix: new shared constant `ALL_COMMANDS` in `bot/utils/commands.py`
+  (47 entries, sorted, no duplicates) = all 45 menu commands from
+  main.py's set_bot_commands PLUS every name from the old hardcoded
+  exclusion lists, including 'repm' (alias) and 'validate' (kept even
+  though no handler for it exists). All three free-text handlers now use
+  `~filters.command(ALL_COMMANDS)`: `input.py` handle_text_input +
+  auto_url_handler, `anime.py` anime_text_input. Nothing else in those
+  handlers changed. A new command must be added to ALL_COMMANDS (and the
+  menu) or the text handlers will swallow it again.
+- Verified with REAL Pyrogram 2.0.106 (wheel installed in a venv;
+  test-only ButtonStyle + InlineKeyboardButton.style shims because this VM
+  has stock Pyrogram while the VPS runs Kurigram, which adds both — the bot
+  already required Kurigram before this change): test
+  `/tmp/test_log_filter.py` builds the real filter
+  `filters.text & filters.private & ~filters.command(ALL_COMMANDS)` and
+  evaluates it against fake private-chat messages — 21 checks passed,
+  0 failed: /log, /help, /pm_remov, /anime, /start, /gstatus, /repm,
+  /validate, /log@anime_shit_assbot and /LOG do NOT match; plain text and
+  a toono.app URL DO match; group messages never match. It also asserts
+  every BotCommand in main.py is in ALL_COMMANDS.
+
+### Delivery buttons: stacked + coloured (user asked 6 Dec 18:22 IST)
+- `bot/utils/delivery_choice.py`: `delivery_row(token)` now returns THREE
+  rows, one button each, in order: [DM] GREEN success_btn
+  (`dl:dm:<token>`), [Channel] BLUE primary_btn (`dl:channel:<token>`),
+  [Both] RED danger_btn (`dl:both:<token>`). `delivery_kb(token)` returns
+  `kb(delivery_row(token))`. callback_data format `dl:<mode>:<token>`
+  unchanged; `bot/handlers/users/delivery.py` untouched.
+- Caller fix: `bot/handlers/users/anime.py` was `kb([delivery_row(token),
+  _nav_row()])` (would nest a list inside a row) — now
+  `kb(delivery_row(token) + [_nav_row()])` = 3 delivery rows + Back/Close
+  row. batch.py and urls.py use `delivery_kb(token)`, unchanged.
+  `choice_text` and all other delivery logic untouched.
+- Verified: test `/tmp/test_delivery_buttons.py` — 20 checks passed,
+  0 failed (3 rows, 1 button each, SUCCESS/PRIMARY/DANGER styles in
+  order, exact callback_data, delivery_kb structure, anime.py nesting
+  gives 4 rows with Back+Close last, batch/urls still use delivery_kb).
+- `py_compile` OK on all 4 changed files. Files: new
+  `bot/utils/commands.py`; changed `bot/handlers/users/input.py`,
+  `bot/handlers/users/anime.py`, `bot/utils/delivery_choice.py`,
+  `REFACTOR_NOTES.md`. NOT pushed — user runs `git pull` + restart on
+  the VPS.

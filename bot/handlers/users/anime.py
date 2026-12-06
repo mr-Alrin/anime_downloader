@@ -41,6 +41,7 @@ from bot.utils.anime_settings import (
     set_anime_thumb,
 )
 from bot.utils.buttons import danger_btn, default_btn, kb, primary_btn
+from bot.utils.commands import ALL_COMMANDS
 from bot.utils.font import font
 from bot.utils.help_text import HELP_USER, get_help_buttons
 from bot.utils.photos import send_screen
@@ -306,7 +307,7 @@ async def _queue_anime_download(c, m, uid):
         detail += f"\nNot available: `{', '.join(map(str, missing))}`"
     await send_screen(
         c, m.chat.id, choice_text(title, detail),
-        reply_markup=kb([delivery_row(token), _nav_row()]),
+        reply_markup=kb(delivery_row(token) + [_nav_row()]),
     )
 
 
@@ -805,15 +806,7 @@ async def anime_callback(c, q):
     await q.answer()
 
 
-@bot.on_message(filters.text & filters.private & ~filters.command([
-    "start", "set", "batch", "list", "del", "time", "status", "gstatus",
-    "cleanup", "thum", "seethum", "delthum", "setcaption", "seecaption",
-    "delcaption", "ban", "unban", "seeban", "admin", "radmin", "seeadmin",
-    "reset", "dashboard", "pm", "repm", "pmlist", "npcleanup",
-    "backup", "update", "restore", "free", "unfree", "validate", "domain",
-    "broadcast", "cleanupspace", "website", "cancel", "l0",
-    "anime", "set_channel", "set_thumb", "set_monitor", "set_rename",
-]))
+@bot.on_message(filters.text & filters.private & ~filters.command(ALL_COMMANDS))
 async def anime_text_input(c, m):
     uid = m.from_user.id
     text = (m.text or "").strip()

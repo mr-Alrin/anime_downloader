@@ -23,7 +23,7 @@ import time
 import uuid
 
 from bot.utils.anime_settings import resolve_anime_channel
-from bot.utils.buttons import kb, primary_btn
+from bot.utils.buttons import danger_btn, kb, primary_btn, success_btn
 from bot.utils.font import font
 
 CHOICE_TIMEOUT = 180
@@ -78,17 +78,21 @@ def pop_pending(token, uid):
 
 
 def delivery_row(token):
-    """The three choice buttons as one keyboard row."""
+    """The three choice buttons, one per row, stacked (6 Dec 2026, user asked).
+
+    Row 1: DM — green (SUCCESS). Row 2: Channel — blue (PRIMARY).
+    Row 3: Both — red (DANGER). callback_data stays `dl:<mode>:<token>`.
+    """
     return [
-        primary_btn(font("DM"), callback_data=f"dl:dm:{token}"),
-        primary_btn(font("Channel"), callback_data=f"dl:channel:{token}"),
-        primary_btn(font("Both"), callback_data=f"dl:both:{token}"),
+        [success_btn(font("DM"), callback_data=f"dl:dm:{token}")],
+        [primary_btn(font("Channel"), callback_data=f"dl:channel:{token}")],
+        [danger_btn(font("Both"), callback_data=f"dl:both:{token}")],
     ]
 
 
 def delivery_kb(token):
-    """The three choice buttons in one row."""
-    return kb([delivery_row(token)])
+    """The three choice buttons, stacked one per row."""
+    return kb(delivery_row(token))
 
 
 def choice_text(title, detail=""):

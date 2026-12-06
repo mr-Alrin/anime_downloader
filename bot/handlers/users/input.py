@@ -9,6 +9,7 @@ from bot.handlers.users.rename import user_waiting_rename
 from bot.handlers.users.urls import handle_url
 from bot.utils import is_premium
 from bot.utils.buttons import danger_btn, kb, primary_btn
+from bot.utils.commands import ALL_COMMANDS
 from bot.utils.font import font
 
 
@@ -16,16 +17,7 @@ from bot.utils.font import font
 
 
 
-@bot.on_message(filters.text & filters.private & ~filters.command([
-    'start', 'set', 'batch', 'list', 'del', 'time', 'status', 'gstatus',
-    'cleanup', 'thum', 'seethum', 'delthum', 'setcaption', 'seecaption',
-    'delcaption', 'ban', 'unban', 'seeban', 'admin', 'radmin', 'seeadmin',
-    'reset', 'dashboard', 'pm', 'repm', 'pmlist', 'npcleanup',
-    'backup', 'update', 'restore', 'free', 'unfree', 'validate', 'domain', 'broadcast',
-    'cleanupspace', 'website',
-    'cancel', 'l0',
-    'anime', 'set_channel', 'set_thumb', 'set_monitor', 'set_rename'
-]))
+@bot.on_message(filters.text & filters.private & ~filters.command(ALL_COMMANDS))
 async def handle_text_input(c, m):
     uid = m.from_user.id
     text = m.text.strip()
@@ -250,16 +242,7 @@ Your tag now: `{current_tag}`
 
     await q.answer()
 
-@bot.on_message(filters.text & filters.private & ~filters.command([
-    'start', 'set', 'batch', 'list', 'del', 'time', 'status', 'gstatus',
-    'cleanup', 'thum', 'seethum', 'delthum', 'setcaption', 'seecaption',
-    'delcaption', 'ban', 'unban', 'seeban', 'admin', 'radmin', 'seeadmin',
-    'reset', 'dashboard', 'pm', 'repm', 'pmlist', 'npcleanup',
-    'backup', 'update', 'restore', 'validate', 'domain', 'broadcast',
-    'cleanupspace', 'website',
-    'cancel',
-    'anime', 'set_channel', 'set_thumb', 'set_monitor', 'set_rename'
-]))
+@bot.on_message(filters.text & filters.private & ~filters.command(ALL_COMMANDS))
 async def auto_url_handler(c, m):
     text = m.text.strip()
     if text.startswith("http://") or text.startswith("https://"):
