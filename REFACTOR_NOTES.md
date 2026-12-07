@@ -914,3 +914,46 @@ Fix — codec check + transcode before upload:
   `py_compile` OK for both files. After pull+restart, the first monitor
   cycle must queue Naruto 263-272 and the top-up must queue Overgeared
   S01E11 720p/1080p (check the log for `Top-up queued`).
+
+## Toono failing — why, and the Selenium fix (7 Dec 2026, ~07:45 IST)
+
+- Question from the user: "toono kal fail kyu hora tha" (why was Toono
+  failing yesterday).
+- Root cause, from the live VPS logs (old log `bot.log.before-069f9a66`
+  and the new log after the 07:31 restart): Toono's SITE is NOT down.
+  The Swift player page opens fine (`toono.app` ->
+  `animetoonhindi.com/cdn/toonotron.php`), but the page is JS-rendered,
+  so the bot's plain-HTTP quality scan finds nothing: `No NEW qualities
+  found` on all 3 scan attempts -> `Total: 0 files` -> fallback reason
+  `Download returned 0 files`. Same failure mode as the Dec 5 Ep 215
+  case (hidden link fine, Juicy player read timed out, 0 files).
+- The Selenium fallback — the path meant for exactly this — could not
+  run at all: `No system chromedriver found. Set CHROMEDRIVER_PATH or
+  install chromium-driver`. The VPS had NO Chrome and NO chromedriver
+  installed (only unrelated `libchromaprint1`).
+- The episodes still arrived because the fallback chain worked:
+  RareAnimes found nothing (`No episodes found` — same JS-player
+  issue), then AnimeSalt/MEGA gave the files (slower, but working).
+- VPS fix, done 7 Dec 2026 (no repo change needed for this part):
+  installed Google Chrome 158.0.8127.107 from Google's .deb
+  (`/usr/bin/google-chrome-stable`) plus the matching chromedriver
+  158.0.8127.107 to `/usr/local/bin/chromedriver` (a path
+  `_chrome_service()` already checks). Ubuntu 24.04's
+  `apt install chromium-driver` was NOT used — it is a snap wrapper and
+  snapd cannot work in this Docker container.
+- Second problem found while verifying: with the default DevTools-over-
+  port mode, chromedriver SEGFAULTS on session creation in this
+  container (`Segmentation fault (core dumped)` — curl got an empty
+  reply, Python got `RemoteDisconnected`). Chromedriver's own log
+  recommends pipe mode ("more reliable and more secure"). Verified via
+  curl: `--remote-debugging-pipe` returns a real sessionId and the
+  driver stays alive; port mode crashes every time.
+- Fix (`bot/services/scrapers/chrome.py` only): one line in
+  `get_chrome_options()` — `opts.add_argument("--remote-debugging-pipe")`.
+  Safe on PC too (supported since Chrome 111). The bot needs a restart
+  for it to take effect (module imported at startup).
+- Verified: `py_compile` OK; curl session creation with pipe mode
+  returns sessionId `97d73b44...`; chromedriver stays alive. After the
+  deploy, watch the log for `[Selenium] ✅ 720p/1080p` lines on a Toono
+  episode — that is the proof the Toono path works directly again
+  instead of falling back to slow MEGA.

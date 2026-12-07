@@ -18,6 +18,12 @@ def get_chrome_options():
     opts.add_argument("--disable-gpu")
     opts.add_argument("--window-size=1920,1080")
     opts.add_argument("--disable-blink-features=AutomationControlled")
+    # Chromedriver's default DevTools-over-port mode segfaults it on the
+    # VPS (Nodaroo container): session creation kills chromedriver with
+    # "Segmentation fault (core dumped)". Pipe mode works there and is
+    # what chromedriver itself recommends in its log. Safe on PC too
+    # (supported since Chrome 111). Verified 7 Dec 2026 via curl session.
+    opts.add_argument("--remote-debugging-pipe")
 
 
 
