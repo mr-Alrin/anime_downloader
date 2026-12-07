@@ -200,6 +200,59 @@ def normalize_slug(name):
     return slug.strip("-")
 
 
+# Language / dub words RareAnimes puts in its series titles and
+# sometimes in slugs ("Naruto Shippuden All Season Hindi - Tamil –
+# Telugu – Bengali – Malayalam"). Toono / AnimeSalt series pages are
+# keyed by the bare slug ("naruto-shippuden"), so a slug built from
+# the raw title 404s (7 Dec 2026: the Toono fallback used
+# "naruto-shippuden-all-season-hindi" and got HTTP 404).
+_LANG_WORDS = ("hindi", "tamil", "telugu", "bengali", "malayalam",
+               "english", "dub", "dubbed", "sub", "subbed")
+
+
+def clean_series_title(name):
+    """Strip RareAnimes-style suffixes from a series title.
+
+    "Naruto Shippuden All Season Hindi - Tamil – Telugu – Bengali –
+    Malayalam" -> "Naruto Shippuden". Also handles "Season 10",
+    " - Hindi Dubbed", and a trailing language word.
+    """
+    if not name:
+        return ""
+    # "All Season(s)" + the language list that follows it.
+    name = re.split(r"\s+All\s+Seasons?\b", name, flags=re.I)[0]
+    # "Season 10" / "Season 2" suffix.
+    name = re.split(r"\s+Season\s+\d+", name, flags=re.I)[0]
+    # " - Hindi", " – Tamil", " — Telugu" language list.
+    name = re.split(r"\s+[-–—]\s+", name)[0]
+    # Trailing language / dub words ("Naruto Hindi Dub").
+    parts = name.strip().split()
+    while parts and parts[-1].lower().rstrip(".,") in _LANG_WORDS:
+        parts.pop()
+    return " ".join(parts)
+
+
+def clean_series_slug(slug):
+    """Strip a RareAnimes-style suffix from an already-slugified slug.
+
+    "naruto-shippuden-all-season-hindi" -> "naruto-shippuden".
+    A clean slug is returned unchanged.
+    """
+    if not slug:
+        return ""
+    slug = re.split(r"-all-seasons?\b", slug, flags=re.I)[0]
+    slug = re.split(r"-season-\d+", slug, flags=re.I)[0]
+    parts = slug.split("-")
+    while parts and parts[-1].lower() in _LANG_WORDS:
+        parts.pop()
+    return "-".join(parts)
+
+
+def series_slug_from_title(name):
+    """Clean series slug from a display title (suffixes stripped)."""
+    return normalize_slug(clean_series_title(name))
+
+
 def _slug_tokens(slug):
     return [t for t in (slug or "").split("-") if t]
 

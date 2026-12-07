@@ -1337,3 +1337,171 @@ page directly -> 25 episodes, numbered 1..25.
   `py_compile` OK for all changed files.
   Push manifest: push-paths-thumb-source-progress-rare.txt.
   NOT pushed to GitHub, NOT deployed to the VPS (parent to review).
+
+## 7 Dec 2026 — MEGA % at download start, transcode %, RareAnimes download fixed
+
+User tested Naruto S1 E8 via AnimeSalt/MEGA and RareAnimes (Naruto
+Shippuden S2 E1) at 16:35 IST and reported three problems: (1) no %
+during the MEGA download and no indication which episode is
+downloading; (2) the re-encode step looks "stuck"; (3) RareAnimes
+does not work at all. All three were real; the fixes are below.
+NOT pushed to GitHub, NOT deployed to the VPS (parent to review).
+
+### Issue 1 — MEGA download showed no % (animesalt.py)
+
+Root cause: `download_mega_file`'s background `_monitor()` slept
+20s before its FIRST tick, then polled every 20s. A quality
+finishing in under 20s never showed a % at all — the user only ever
+saw "GETTING IT FROM ANIMESALT (MEGA)...". The `st.update` path
+itself was correct (it reaches DM + channel mirror) and the
+per-quality label was already passed through; the monitor just
+never fired in time.
+
+Fix (`bot/services/scrapers/animesalt.py`):
+- The monitor now fires the FIRST update IMMEDIATELY when the
+  download starts (0%, label + total if known), with `force=True`
+  (the "GETTING IT..." line landed <5s earlier and `Status`
+  throttles non-forced updates to 5s, which would swallow it).
+  Without a total it shows "Starting..." with no fake %.
+- Poll interval 20s -> 5s (matches `PROGRESS_UPDATE_INTERVAL`).
+- Stall warning threshold 3 checks -> 12 checks (60s at 5s
+  intervals); message unchanged otherwise.
+- `fetch_animesalt_episode_files` label now uses the CLEANED title
+  (`clean_series_title`) — the raw RareAnimes title carried the
+  "All Season Hindi - Tamil ..." suffix into the progress line.
+
+Verified: /tmp/test_mega_transcode_rare.py M1-M3 — first update at
+0.00s with 0%, periodic % updates [0.0, 60.0, 99.9] while a
+simulated 10 MB download grew, no % at all when the total is
+unknown. A real MEGA download on the VPS was NOT re-run for this
+fix (MEGA is flaky from the VPS; the 16:35 user log shows it did
+work for Naruto S1 E8 that afternoon). The first-update + 5s
+polling is proven by the test; live % during a real MEGA download
+still needs a user re-test after deploy.
+
+### Issue 2 — re-encode looked "stuck" (files.py, tasks.py)
+
+Root cause: `ensure_web_playable` ran ffmpeg with
+`stdout=DEVNULL, stderr=PIPE` and `await proc.communicate()` — it
+waited for the WHOLE transcode with NO progress reporting, so on
+the CPU-only VPS a large HEVC/opus file looked frozen for minutes.
+The transcode itself (libx264 crf 20 veryfast + AAC, faststart, in
+place, same filename) is unchanged.
+
+Fix:
+- `bot/utils/files.py`: new `probe_duration(path)` (ffprobe
+  `format=duration`, seconds or None); new `_parse_ffmpeg_time(line)`
+  (parses `time=HH:MM:SS.xx` and `speed=…x` from an ffmpeg stderr
+  line); new `_report_transcode_progress(...)` (calls `st.update`
+  with bar + % + elapsed + speed when duration is known, else
+  elapsed + speed only, never a fake %; `st.update` throttles to 5s
+  so per-line calls are cheap).
+- `ensure_web_playable(path, st=None)`: new optional `st` param;
+  gets the duration first (only when `st` is given); replaces
+  `communicate()` with a `_drain_stderr()` loop that reads stderr
+  line by line, reports progress per line, then `await proc.wait()`
+  (60s timeout) for the exit code; same 1800s timeout, same
+  timeout/failure handling (kill + return original), same
+  return-code/file checks.
+- `bot/services/workers/tasks.py:652`: caller changed to
+  `[await ensure_web_playable(f, st=st) for f in valid_files]` so
+  the progress reaches DM and the channel mirror.
+
+Verified: /tmp/test_mega_transcode_rare.py T1-T3 — ffmpeg time
+parsing (5.0s/1.2x, 90.5s/0.9x, no-time line -> None), a real 6s
+HEVC+opus sample re-encoded with % updates emitted (96.7% before
+it finished — a 6s file transcodes too fast for more ticks; a real
+file will show many more).
+
+### Issue 3 — RareAnimes download failed (hybrid.py, tasks.py, animesalt.py, anime.py, anime_settings.py)
+
+Evidence (user log, 16:35 IST): the NEW finder works (393 eps,
+latest S18 Ep 33); user picked S2 E1; then the zipper page had no
+data-url, the Toono fallback 404'd on
+`naruto-shippuden-all-season-hindi`, and the AnimeSalt fallback
+could not derive series/season/episode. Three separate bugs:
+
+(a) Zipper page (`bot/services/scrapers/hybrid.py`): the
+`animetoonhindi.com/zipper/?url=...` page is a JS-player page with
+no `data-url`. Investigation (VPS, live): the zipper URL redirects
+to a streambeta page that DOES have per-quality download buttons
+in static HTML — `div#download-actions-container` with 4 `<button
+data-dl-url="https://animetoonhindi.com/zipper/?url=…&m=…">`
+("1080p · V1", "1080p · V2", "1080p · V3", "360p · 720p"). New
+`_best_zipper_link(soup)` parses those buttons and returns the
+highest-quality URL. `Resolver.get_hidden` now tries it after the
+`data-url` loop finds nothing. NOTE: following a `data-dl-url`
+returns a "Step 1 of 2 — Verifying Link Integrity" page (JS gate,
+no form/meta-refresh/JS-redirect), so the direct path cannot
+complete over plain HTTP — the fix makes `get_hidden` return a
+real per-quality link and the Downloader attempt it, but the
+RELIABLE delivery is the fixed fallback chain (b)+(c) below.
+The embed player's Juicy data has routes with only `ping` (no
+`links`), so the existing Juicy links API does not apply.
+
+(b) Toono fallback slug (`bot/handlers/users/anime.py`,
+`bot/utils/anime_settings.py`, `bot/services/workers/tasks.py`):
+`_queue_anime_download` set `task.series_name` to the RareAnimes
+finder title but NEVER set `task.series_slug` (Task defaults it to
+`None`), so `_slug_for_task` fell back to the title and produced
+`naruto-shippuden-all-season-hindi` (404). Fix: `anime.py` sets
+`task.series_slug = slug` in both branches of
+`_queue_anime_download`. New shared helpers in `anime_settings.py`
+after `normalize_slug`: `clean_series_title(name)` (strips "All
+Season(s)" + following language list, "Season \d+" suffix,
+" - / – / — " language list, trailing language/dub words),
+`clean_series_slug(slug)` (strips `-all-season…`,
+`-season-<digit>`, trailing language words; a clean slug is
+unchanged), `series_slug_from_title(name)`. `_slug_for_task` in
+`tasks.py` now uses them (the local helpers first added to
+`tasks.py` were removed in favour of the shared ones).
+SECOND bug found live on the VPS while verifying (b): Toono numbers
+multi-season shows ABSOLUTELY (Naruto Shippuden S2 = 33-53, so S2
+E1 is episode 33), while the RareAnimes task carries the
+SEASON-RELATIVE episode (1) — the exact `(season, episode)` match
+in `_try_toono_fallback` could never fire for S2E1. Fix: if the
+exact match fails, take the episode-th entry of that season in
+episode order (the 1st entry of S2 is S2 E1 whatever the numbering
+is). This also keeps the earlier 392684f1 limitation note honest:
+the fallback now handles the absolute/relative mismatch for the
+Toono direction.
+
+(c) AnimeSalt fallback derivation
+(`bot/services/scrapers/animesalt.py`):
+`fetch_animesalt_episode_files` derived the slug ONLY from
+`series_slug_from_toono_url(task.url)`. For a RareAnimes task
+`task.url` is a zipper URL, so that returns `""` and it failed
+with "cannot derive series/season/episode from task" even though
+the task had season=2 and episode=1. Fix: when the Toono-URL
+derivation returns empty, fall back to the task's `series_slug`
+(cleaned via `clean_series_slug`) and, if that is empty, to
+`series_slug_from_title(task.series_name)`; the existing
+season/episode check then proceeds. The Toono-URL path is
+unchanged for Toono tasks.
+
+Verified:
+- /tmp/test_mega_transcode_rare.py R1-R5, 25/25 passed (full
+  run, 0 failed): R1 zipper data-dl-url extraction (best = 1080p),
+  R2 clean slug/title, R3 `_slug_for_task` (suffixed title, suffixed
+  series_slug, clean slug), R4 AnimeSalt derives
+  `https://animesalt.cx/episode/naruto-shippuden-2x1/` from a
+  RareAnimes task with label "Naruto Shippuden • S2 Ep 1", R5
+  Toono fallback uses the clean slug and finds S2E1 as absolute
+  episode 33 (`.../episode/naruto-shippuden-2x33/`).
+- VPS end-to-end resolution with the NEW code (copy of the deployed
+  tree at `/tmp/rare_fix_test`, live bot NOT touched): `get_hidden`
+  on the real S2 E1 zipper URL returns a 1080p data-dl-url;
+  `_slug_for_task` -> `naruto-shippuden`; Toono Finder returns 393
+  eps and the fallback matching finds S2E1 at 2x33; AnimeSalt URL
+  `.../naruto-shippuden-2x1/` correct.
+- NOT proven end-to-end: a full RareAnimes S2 E1 download landing
+  in a channel (the direct zipper path is JS-gated; the fallback
+  chain is proven to RESOLVE correctly, and the Toono download path
+  itself is unchanged and was proven by the Iruma-kun batch). A
+  user re-test of RareAnimes S2 E1 after deploy is the final proof.
+  Toono/AnimeSalt happy paths unchanged.
+
+- Tests: /tmp/test_mega_transcode_rare.py, 25 passed, 0 failed.
+  `py_compile` OK for all changed files (local + VPS test copy).
+  Push manifest: push-paths-mega-transcode-rare-dl.txt.
+  NOT pushed to GitHub, NOT deployed to the VPS (parent to review).

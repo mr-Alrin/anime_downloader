@@ -14,6 +14,40 @@ from .http import fetch_html, fetch_page, fetch_soup
 
 
 
+def _best_zipper_link(soup):
+    """Best per-quality download link from a RareAnimes streambeta page.
+
+    The page's download buttons carry data-dl-url attributes (one per
+    quality/version, e.g. "1080p · V1", "360p · 720p"). Returns the
+    URL of the highest quality button, or None. The URL is itself a
+    zipper link (verification-gated), so the caller still needs the
+    fallback chain if the direct download cannot complete.
+    """
+    import html as _html
+
+    order = {"360p": 1, "480p": 2, "720p": 3, "1080p": 4}
+    best_url = None
+    best_rank = 0
+    for btn in soup.find_all(attrs={"data-dl-url": True}):
+        try:
+            url = _html.unescape(btn.get("data-dl-url") or "").strip()
+            if not url or not url.startswith("http"):
+                continue
+            label = (btn.get_text(" ", strip=True) or "").lower()
+            rank = 0
+            for q, r in order.items():
+                if q in label and r > rank:
+                    rank = r
+            if rank == 0:
+                rank = 1
+            if rank > best_rank:
+                best_rank = rank
+                best_url = url
+        except Exception:
+            continue
+    return best_url
+
+
 class Resolver:
     def __init__(self, st=None):
         self.st = st
@@ -41,6 +75,20 @@ class Resolver:
                 except Exception as err:
                     print(f"   ⚠️ Decode error: {err}")
                     pass
+
+            # RareAnimes zipper pages (7 Dec 2026): the zipper URL
+            # redirects to a streambeta player page that has NO data-url
+            # at all. Its per-quality download buttons carry the real
+            # link in a data-dl-url attribute instead ("1080p · V1",
+            # "1080p · V2", "360p · 720p"). Return the best quality's
+            # link. Note: following it lands on a JS verification
+            # gate ("Step 1 of 2"), so the Downloader may still fail
+            # on it — the fallback chain (Toono / AnimeSalt, both now
+            # fixed) is what reliably delivers the episode.
+            best = _best_zipper_link(soup)
+            if best:
+                print(f"   ✅ Zipper download link extracted: {best[:60]}...")
+                return best
 
             print("   ❌ No data-url attribute found in page")
             return None

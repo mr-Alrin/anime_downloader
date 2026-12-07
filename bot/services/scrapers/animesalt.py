@@ -284,9 +284,9 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
 
     mega.py gives no progress callback, so a background monitor watches
     the destination folder for the growing file and prints its size and
-    speed every 20s. Without it the log looks frozen for minutes while a
+    speed every 5s. Without it the log looks frozen for minutes while a
     big file (720p/1080p) downloads slowly - that is what "stuck" looked
-    like. If the size stops growing for 3 checks in a row, the monitor
+    like. If the size stops growing for 60s in a row, the monitor
     warns that MEGA may be throttling; the download still runs until the
     timeout, it is not killed.
 
@@ -297,7 +297,10 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
     this the message froze with no % for the whole MEGA download - the
     user asked for the % to always be visible. The total comes from
     MEGA's file info (fetched first, best-effort); without it the
-    message shows size + speed only, never a made-up %.
+    message shows size + speed only, never a made-up %. The first
+    update fires the moment the download starts (0%) - the old 20s
+    first tick meant a quality finishing in under 20s never showed a
+    % at all.
     """
     # Function-level import (same lazy style as mega.py above): avoids
     # any import cycle with bot.utils at module load.
@@ -334,8 +337,42 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
         last_time = time.time()
         start_time = time.time()
         stall_checks = 0
+        # First update immediately (7 Dec 2026): the old monitor slept
+        # 20s before its first tick, so a quality that finished in
+        # under 20s never showed a % at all — the user saw only the
+        # "GETTING IT FROM ANIMESALT (MEGA)..." line for the whole
+        # download. Fire the first update the moment the download
+        # starts (0%, label + total if known), then poll every 5s so
+        # the % moves continuously in DM and the channel mirror.
+        # force=True: the "GETTING IT..." line landed <5s ago and
+        # Status throttles non-forced updates to 5s, which would
+        # swallow this first update.
+        if st is not None:
+            try:
+                _title = label or "MEGA download"
+                if total:
+                    await st.update(f"""
+📥 **Downloading...** (MEGA)
+
+🎬 **{_title}**
+
+{_bar(0)} **0.0%**
+
+📦 0 B / {_fmt_b(total)}
+⚡ Starting...
+""", force=True)
+                else:
+                    await st.update(f"""
+📥 **Downloading...** (MEGA)
+
+🎬 **{_title}**
+
+📦 Starting...
+""", force=True)
+            except Exception:
+                pass
         while not stop.is_set():
-            await asyncio.sleep(20)
+            await asyncio.sleep(5)
             if stop.is_set():
                 break
             try:
@@ -357,7 +394,7 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
                     f"      ⏳ MEGA: {fname[:50]} - {_fmt_bytes(size)}"
                     f" ({_fmt_bytes(speed)}/s)"
                 )
-                if stall_checks >= 3:
+                if stall_checks >= 12:
                     print(
                         "      ⚠️ MEGA: no progress in 60s - MEGA may be "
                         "throttling; still waiting (timeout 30m)"
@@ -493,6 +530,22 @@ async def fetch_animesalt_episode_files(task, st=None, dest_dir=None):
     """
     try:
         slug = series_slug_from_toono_url(getattr(task, "url", "") or "")
+        if not slug:
+            # Not a Toono URL (e.g. a RareAnimes/zipper task) — the
+            # task itself carries the series slug (set by the /anime
+            # flow) or a series name to clean. 7 Dec 2026: the
+            # RareAnimes task's zipper URL gave no slug, so the
+            # AnimeSalt fallback died ("cannot derive ...") even
+            # though the task had season + episode.
+            from bot.utils.anime_settings import (
+                clean_series_slug as _clean_slug,
+                series_slug_from_title as _slug_from_title,
+            )
+            slug = _clean_slug(getattr(task, "series_slug", None) or "")
+            if not slug:
+                slug = _slug_from_title(
+                    getattr(task, "series_name", "") or ""
+                )
         season = getattr(task, "season", None)
         episode = getattr(task, "episode", None)
         if not slug or not season or not episode:
@@ -502,8 +555,12 @@ async def fetch_animesalt_episode_files(task, st=None, dest_dir=None):
         out_dir = dest_dir or getattr(task, "directory", None) or os.getcwd()
         # st was dropped here before 7 Dec 2026, so MEGA downloads never
         # reported progress to Telegram. Pass it (and a readable label)
-        # through so the % shows in DM and the channel mirror.
-        _name = getattr(task, "series_name", None) or slug.replace('-', ' ').title()
+        # through so the % shows in DM and the channel mirror. The label
+        # uses the cleaned title, not the raw RareAnimes title with its
+        # "All Season Hindi - Tamil ..." suffix.
+        from bot.utils.anime_settings import clean_series_title as _clean_title
+        _name = _clean_title(getattr(task, "series_name", None) or "") \
+            or slug.replace('-', ' ').title()
         label_base = f"{_name} • S{season} Ep {episode}"
         return await download_animesalt_episode_url(ep_url, out_dir, st=st, label_base=label_base)
     except Exception as e:

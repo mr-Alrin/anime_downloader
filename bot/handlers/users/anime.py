@@ -428,6 +428,7 @@ async def _start_anime_download(c, chat_id, uid, pend, mode, channel):
             s, ep, url = download_eps[0]
             task = Task(uid, chat_id, "episode", f"anime_{slug}_s{s}e{ep}", url)
             task.series_name = title
+            task.series_slug = slug
             task.season = s
             task.episode = ep
             task.site_key = pend.get("site") or "toono"
@@ -447,6 +448,7 @@ async def _start_anime_download(c, chat_id, uid, pend, mode, channel):
             content_key = f"anime_{slug}_s{season}_{start_ep}_{end_ep}"
             task = Task(uid, chat_id, "batch", content_key, pend["series_url"])
             task.series_name = title
+            task.series_slug = slug
             task.season = season
             task.site_key = pend.get("site") or "toono"
             task.anime_flow = True

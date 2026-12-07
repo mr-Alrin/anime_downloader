@@ -160,17 +160,21 @@ async def _try_fallback_chain(task, st, reason):
 def _slug_for_task(task):
     """Series slug for fallback lookups, from the batch task if set,
     else from the series title ("Naruto Shippuden Season 10 - ..." ->
-    "naruto-shippuden")."""
+    "naruto-shippuden"). RareAnimes titles carry an "All Season
+    Hindi - Tamil – ..." suffix that must be stripped first, or the
+    Toono / AnimeSalt lookups 404 (7 Dec 2026: the Toono fallback
+    used "naruto-shippuden-all-season-hindi" and got HTTP 404)."""
     slug = getattr(task, "series_slug", None)
     if slug:
-        return slug
-    from bot.utils.anime_settings import normalize_slug
+        from bot.utils.anime_settings import clean_series_slug
+        cleaned = clean_series_slug(slug)
+        if cleaned:
+            return cleaned
+    from bot.utils.anime_settings import series_slug_from_title
     name = (getattr(task, "series_name", "") or "").strip()
     if not name:
         return ""
-    name = re.split(r"\s+Season\s+\d+", name, flags=re.I)[0]
-    name = re.split(r"\s+[-–—]\s+", name)[0]
-    return normalize_slug(name)
+    return series_slug_from_title(name)
 
 
 async def _try_toono_fallback(task, st):
@@ -209,6 +213,26 @@ async def _try_toono_fallback(task, st):
                     break
             except (TypeError, ValueError):
                 continue
+        if not ep_url:
+            # Toono numbers multi-season shows ABSOLUTELY (Naruto
+            # Shippuden S2 = 33-53, so S2 E1 is episode 33), while the
+            # RareAnimes task carries the SEASON-RELATIVE episode (1).
+            # The exact match above then never fires. Fall back to the
+            # episode-th entry of that season, in episode order — the
+            # 1st entry of S2 is S2 E1 whatever the numbering is.
+            season_eps = []
+            for item in all_eps:
+                try:
+                    if len(item) >= 3 and int(item[0]) == int(season):
+                        season_eps.append((int(item[1]), item[2]))
+                except (TypeError, ValueError):
+                    continue
+            season_eps.sort(key=lambda x: x[0])
+            idx = int(episode) - 1
+            if 0 <= idx < len(season_eps):
+                ep_url = season_eps[idx][1]
+                print(f"   ℹ️ Toono fallback: S{season}E{episode} is "
+                      f"Toono episode {season_eps[idx][0]}")
         if not ep_url:
             print(f"   ❌ Toono fallback: S{season}E{episode} not found")
             return []
@@ -651,7 +675,7 @@ Sites that work: toono.app, rareanimes.foo, animedubhindi.me, gdflix.dev
         # files to H.264+AAC in place; H.264+AAC files pass through
         # untouched, and a failed transcode never fails the episode
         # (the original is kept).
-        valid_files = [await ensure_web_playable(f) for f in valid_files]
+        valid_files = [await ensure_web_playable(f, st=st) for f in valid_files]
         task.valid_files = valid_files
         task.file_sizes = {f: os.path.getsize(f) for f in valid_files if os.path.exists(f)}
 

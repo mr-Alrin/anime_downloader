@@ -7,7 +7,9 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
+import time
 
 from bot.config import FFMPEG_BIN, FFPROBE_BIN, MAX_FILE_SIZE
 from .formatting import fmt_bytes
@@ -62,7 +64,79 @@ def probe_codecs(path):
         return None, None
 
 
-def _remove_quiet(path):
+def probe_duration(path):
+    """Total duration in seconds via ffprobe, or None.
+
+    The transcode progress % is out_time / duration; without a
+    duration the progress shows elapsed time + speed instead of a
+    fake %.
+    """
+    try:
+        result = subprocess.run(
+            [FFPROBE_BIN, "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=30,
+        )
+        return float(result.stdout.strip())
+    except Exception:
+        return None
+
+
+def _parse_ffmpeg_time(line):
+    """Seconds from an ffmpeg stderr progress line (time=HH:MM:SS.xx).
+
+    Returns (seconds, speed) — speed is the realtime multiple
+    (e.g. 1.2 for 'speed=1.2x'), or None when the line has no time.
+    """
+    m = re.search(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", line)
+    if not m:
+        return None, None
+    seconds = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    sm = re.search(r"speed=([\d.]+)x", line)
+    speed = float(sm.group(1)) if sm else None
+    return seconds, speed
+
+
+async def _report_transcode_progress(line, duration, start_time, st, path):
+    """One ffmpeg stderr line -> a Telegram progress update (best-effort).
+
+    st.update throttles to 5s, so calling this per line is cheap.
+    """
+    if st is None:
+        return
+    try:
+        text = line.decode("utf-8", "replace") if isinstance(line, bytes) else line
+    except Exception:
+        return
+    seconds, speed = _parse_ffmpeg_time(text)
+    if seconds is None:
+        return
+    try:
+        from bot.utils import fmt_time as _fmt_t, progress_bar as _bar
+        elapsed = _fmt_t(max(time.time() - start_time, 0))
+        speed_text = f"{speed:.1f}x" if speed else "—"
+        name = os.path.basename(path)
+        if duration and duration > 0:
+            pct = min((seconds / duration) * 100, 100.0)
+            await st.update(f"""
+🎬 **Re-encoding for web play...**
+
+🎬 **{name}**
+
+{_bar(pct)} **{pct:.1f}%**
+
+⏱️ {elapsed} elapsed • ⚡ {speed_text}
+""")
+        else:
+            await st.update(f"""
+🎬 **Re-encoding for web play...**
+
+🎬 **{name}**
+
+⏱️ {elapsed} elapsed • ⚡ {speed_text}
+""")
+    except Exception:
+        pass
     try:
         if path and os.path.exists(path):
             os.remove(path)
@@ -70,7 +144,7 @@ def _remove_quiet(path):
         pass
 
 
-async def ensure_web_playable(path):
+async def ensure_web_playable(path, st=None):
     """Make one file playable on Telegram Web (H.264 video + AAC audio).
 
     Telegram Web can only play what the browser decodes. A file whose
@@ -85,6 +159,12 @@ async def ensure_web_playable(path):
     episode. If ffprobe/ffmpeg is missing or the transcode fails, the
     ORIGINAL file is returned — the episode is never failed because
     of this step.
+
+    st (7 Dec 2026): the re-encode runs for minutes on the CPU-only
+    VPS with no output, which looked "stuck" to the user. When st is
+    given, ffmpeg's stderr progress (time=) is read live and the %
+    (out_time / duration) is reported to DM and the channel mirror;
+    without a duration it shows elapsed time + speed, never a fake %.
     """
     try:
         video, audio = probe_codecs(path)
@@ -103,6 +183,8 @@ async def ensure_web_playable(path):
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-c:a", "aac", "-b:a", "160k",
                 "-movflags", "+faststart", tmp]
+        # Duration first (best-effort): the progress % needs it.
+        duration = probe_duration(path) if st is not None else None
         async with _TRANSCODE_SEM:
             try:
                 proc = await asyncio.create_subprocess_exec(
@@ -110,7 +192,24 @@ async def ensure_web_playable(path):
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.PIPE,
                 )
-                _, _stderr = await asyncio.wait_for(proc.communicate(), timeout=1800)
+                # Read stderr line by line instead of communicate():
+                # ffmpeg prints time= progress there, so the user sees
+                # the re-encode advancing instead of a frozen message.
+                # The read loop drains stderr (no pipe block) and the
+                # final wait() collects the exit code.
+                _tc_start = time.time()
+
+                async def _drain_stderr():
+                    while True:
+                        _line = await proc.stderr.readline()
+                        if not _line:
+                            break
+                        await _report_transcode_progress(
+                            _line, duration, _tc_start, st, path
+                        )
+
+                await asyncio.wait_for(_drain_stderr(), timeout=1800)
+                await asyncio.wait_for(proc.wait(), timeout=60)
             except asyncio.TimeoutError:
                 try:
                     proc.kill()
