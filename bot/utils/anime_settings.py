@@ -39,6 +39,9 @@ __all__ = [
     "resolve_anime_channel",
     "set_anime_channel",
     "anime_thumb_path",
+    "anime_thumb_file_id",
+    "anime_thumb_entry_path",
+    "persistent_thumb_paths",
     "set_anime_thumb",
     "anime_rename",
     "set_anime_rename",
@@ -378,6 +381,78 @@ def anime_thumb_path(slug, user_id=None):
         if p and os.path.isfile(p) and os.path.getsize(p) > 0:
             return p
     return None
+
+
+def anime_thumb_file_id(slug, user_id=None):
+    """Stored Telegram file_id for this anime's thumb, or None.
+
+    7 Dec 2026: the thumbnail FILES on disk are gone (the old uploader
+    deleted them after the first upload) while the db entries still
+    hold valid file_ids. The uploader can re-download a file_id with
+    download_media, so a missing file must not mean "no thumb".
+    Per-user entry first, then — owner only — the legacy entry.
+    """
+    _ensure_migrated()
+    slug = normalize_slug(slug)
+    if user_id is not None:
+        entry = (_user_thumbs().get(str(user_id)) or {}).get(slug)
+        if isinstance(entry, dict) and entry.get("file_id"):
+            return entry["file_id"]
+        if not _is_owner_uid(user_id):
+            return None
+    entry = _thumbs().get(slug)
+    if isinstance(entry, dict) and entry.get("file_id"):
+        return entry["file_id"]
+    return None
+
+
+def anime_thumb_entry_path(slug, user_id=None):
+    """Stored local path for this anime's thumb, or None.
+
+    Returned even when the file is gone — it is the restore target
+    when a thumb is re-downloaded from its file_id.
+    """
+    _ensure_migrated()
+    slug = normalize_slug(slug)
+    if user_id is not None:
+        entry = (_user_thumbs().get(str(user_id)) or {}).get(slug)
+        if isinstance(entry, dict) and entry.get("path"):
+            return entry["path"]
+        if not _is_owner_uid(user_id):
+            return None
+    entry = _thumbs().get(slug)
+    if isinstance(entry, dict) and entry.get("path"):
+        return entry["path"]
+    return None
+
+
+def persistent_thumb_paths():
+    """Absolute paths of every persistent /set_thumb file, as a set.
+
+    7 Dec 2026: auto_cleanup() deleted every file in THUMB_DIR older
+    than FILE_CLEANUP_TIME (50s) — including these — so no /set_thumb
+    ever survived long enough to be used. The cleanup must skip
+    exactly these paths (temp auto_/dl_ thumbs are NOT in the set, so
+    they are still cleaned). A file whose db entry was removed (e.g.
+    /delthum) drops out of the set and is cleaned on the next cycle.
+    """
+    _ensure_migrated()
+    out = set()
+    for store in (_user_thumbs(), _thumbs()):
+        for _key, val in (store or {}).items():
+            if isinstance(val, dict) and val.get("path"):
+                # Legacy per-anime entry: db['thumbnails'][slug] =
+                # {'file_id', 'path', 'name'} (top level).
+                out.add(os.path.abspath(val["path"]))
+            elif isinstance(val, dict):
+                # Per-user dict: db['user_thumbnails'][uid][slug] =
+                # {'file_id', 'path', 'name'}. The /thum system shares
+                # the legacy dict name with {name: file_id} values —
+                # those are strings, not dicts, so they are skipped.
+                for entry in val.values():
+                    if isinstance(entry, dict) and entry.get("path"):
+                        out.add(os.path.abspath(entry["path"]))
+    return out
 
 
 def set_anime_thumb(slug, file_id, path, name, user_id=None):

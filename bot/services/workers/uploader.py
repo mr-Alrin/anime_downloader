@@ -6,6 +6,7 @@
 
 import os
 import re
+import shutil
 import time
 import asyncio
 import traceback
@@ -25,6 +26,8 @@ from bot.utils import (
 from bot.utils.anime_settings import (
     anime_channel,
     anime_rename,
+    anime_thumb_entry_path,
+    anime_thumb_file_id,
     anime_thumb_path,
     apply_rename_template,
     normalize_slug,
@@ -32,6 +35,49 @@ from bot.utils.anime_settings import (
 )
 from bot.utils.font import font
 from bot.services.workers.channel_upload import ChannelUploadMixin
+
+
+def _is_persistent_thumb(thumb, thumb_id, anime_slug, cid):
+    """True when `thumb` is the persistent /set_thumb file for this anime.
+
+    Only temp thumbs (auto_/dl_ files) may be deleted after an upload.
+    The persistent file is exactly the path stored in the db entry for
+    this anime — that one check covers every real path: thumb_id was
+    the entry path (thumb == entry path), or the file was restored to
+    it from its file_id (thumb == entry path, thumb_id a file_id).
+    (An earlier version also returned True whenever thumb == thumb_id
+    as paths — that would have protected a temp file if any caller
+    ever passed one as thumb_id, so it was removed 7 Dec 2026.)
+    """
+    if not thumb or not os.path.isfile(thumb):
+        return False
+    entry_path = anime_thumb_entry_path(anime_slug, user_id=cid)
+    return bool(entry_path) and os.path.abspath(thumb) == os.path.abspath(entry_path)
+
+
+def _resolve_thumb_for_upload(display_name, task, uid):
+    """(thumb, slug) — the per-anime thumb for this upload.
+
+    thumb is a local path or a Telegram file_id (upload_to_user
+    re-downloads a file_id). Slugs are tried best-first: the filename
+    slug (clean_anime_name of the downloaded file — verified 7 Dec
+    2026 against the real Iruma-kun / Naruto / Overgeared / Blue Box
+    filenames, it is exactly the /set_thumb slug), then the task's
+    series slug (covers odd source filenames that clean to something
+    else). Per slug, the file on disk wins, else the stored file_id.
+    Returns (None, slug) when no per-anime thumb exists.
+    """
+    filename_slug = normalize_slug(display_name) or normalize_slug(
+        getattr(task, "series_name", "") or ""
+    )
+    task_slug = normalize_slug(getattr(task, "series_slug", "") or "")
+    for cand in dict.fromkeys([filename_slug, task_slug]):
+        if not cand:
+            continue
+        thumb = anime_thumb_path(cand, user_id=uid) or anime_thumb_file_id(cand, user_id=uid)
+        if thumb:
+            return thumb, cand
+    return None, filename_slug
 
 
 class Uploader(ChannelUploadMixin):
@@ -259,6 +305,28 @@ class Uploader(ChannelUploadMixin):
                         await self.c.download_media(thumb_id, file_name=tp)
                         if os.path.exists(tp) and os.path.getsize(tp) > 0:
                             thumb = tp
+                            # Heal a missing persistent thumb: the file
+                            # on disk was deleted by the old uploader,
+                            # but the db entry still knows where it
+                            # belongs — put it back so the next episode
+                            # finds the file directly instead of
+                            # re-downloading the file_id every time.
+                            # Only when this file_id IS the per-anime
+                            # thumb (a /thum-system file_id must never
+                            # be copied over a per-anime path).
+                            if thumb_id == anime_thumb_file_id(anime_slug, user_id=cid):
+                                entry_path = anime_thumb_entry_path(anime_slug, user_id=cid)
+                                if entry_path:
+                                    try:
+                                        os.makedirs(os.path.dirname(entry_path), exist_ok=True)
+                                        shutil.copyfile(tp, entry_path)
+                                        thumb = entry_path
+                                        try:
+                                            os.remove(tp)
+                                        except Exception:
+                                            pass
+                                    except Exception as _e:
+                                        print(f"   ⚠️ Thumb restore failed: {_e}")
                     except Exception as e:
                         print(f"   ⚠️ Thumb download failed: {e}")
 
@@ -380,10 +448,7 @@ class Uploader(ChannelUploadMixin):
                 # first upload, so later episodes had no thumb and the
                 # video-frame fallback sometimes failed too — thumbnail
                 # "gayab". Only temp thumbs (auto_/dl_ files) are removed.
-                _persistent_thumb = bool(
-                    thumb_id and os.path.isfile(thumb_id)
-                    and thumb and os.path.abspath(thumb) == os.path.abspath(thumb_id)
-                )
+                _persistent_thumb = _is_persistent_thumb(thumb, thumb_id, anime_slug, cid)
                 if thumb and os.path.exists(thumb) and not _persistent_thumb:
                     try:
                         os.remove(thumb)
@@ -462,7 +527,8 @@ class Uploader(ChannelUploadMixin):
                 # Per-anime thumbnail (set with /set_thumb) wins — the
                 # SUBSCRIBER's own thumb, not the requester's.
                 anime_slug = normalize_slug(display_name) or normalize_slug(self.task.series_name)
-                per_anime_thumb = anime_thumb_path(anime_slug, user_id=uid)
+                per_anime_thumb, anime_slug = _resolve_thumb_for_upload(
+                    display_name, self.task, uid)
                 if per_anime_thumb:
                     thumb = per_anime_thumb
                 elif uid in db.get('thumbnails', {}) and db['thumbnails'][uid]:

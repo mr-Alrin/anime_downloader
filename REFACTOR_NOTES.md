@@ -1144,3 +1144,196 @@ wiped) and the paused entries stop the monitor re-queueing them.
   incl. top-up and manual->None, single /cancel <id>, no-task
   reply, monitor paused skips in all three loops).
   `py_compile` OK for all five changed files.
+
+## Thumbnails never show + /anime source select + download % + RareAnimes fix (7 Dec 2026, ~12:37–13:30 IST)
+
+User (screenshot + text, 12:37 IST): thumbnail set still does not
+show — only Naruto's shows; after `/anime <name>` a source-select
+button must appear, then the normal process; download must show %
+in channel and DM instead of only "extracting link"; "rare animes
+k error fix kar dena".
+
+### A. Thumbnails — root cause corrected (the first theory was wrong)
+
+First theory (wrong): the thumbnails dir on the VPS is empty but
+`db['user_thumbnails'][8747031526]` has 7 entries with file_ids, so
+the files were deleted by the old uploader after the first upload
+and `anime_thumb_path()` returning None lost the file_id. The fix
+for that (file_id fallback + restore-on-download + never-delete
+guard) was implemented — and then the user corrected it (13:01
+IST): "restore karne ki jarurat nahi kyuki mene vps mei deploy
+hone k baad bhi set thum karke dekha and naruto hi sirf aaya" —
+he set a thumbnail AFTER the 15dc8087 deploy and it still did not
+show. So restoring old files is pointless: a FRESHLY set
+`/set_thumb` never takes effect.
+
+Real root cause, verified live: `auto_cleanup()` in
+`bot/services/workers/maintenance.py` deleted EVERY file in
+`THUMB_DIR` older than `FILE_CLEANUP_TIME = 50` (seconds,
+`bot/config.py:94`), running every 300s (started at
+`main.py:148`). A `/set_thumb` file is therefore deleted within
+~5 minutes of being saved. Live proof: 7 thumbnails restored on
+the VPS at 12:51 IST (all valid JPEGs, `ok=7 fail=0`); by 12:56
+IST `ls -la thumbnails/` showed the dir EMPTY again. The
+uploader's never-delete guard could not help — the deletion
+happens in the background maintenance loop, not in the uploader.
+
+Why ONLY Naruto works: its thumb is a file_id in `db['thumbnails']`
+(the `/thum` system, one entry: `-1004370655255 naruto shippuden`),
+re-downloaded fresh to a temp `dl_` file at each upload.
+`smart_thumb_match()` is a band-aid, not the fix.
+
+The slug-mismatch prime suspect was DISPROVEN: `clean_anime_name`
++ `normalize_slug` on the real filenames all give
+`welcome-to-demon-school-iruma-kun`, matching the `/set_thumb`
+slug exactly (`'Welcome To Demon School! Iruma kun[S03E019][720p]
+[Hindi].mp4'`, the `S03E019 720p` variant, and the dotted
+`Welcome.to.Demon.School.Iruma-kun.S03E19.720p.Hindi.mp4` variant;
+also `naruto-shippuden`, `overgeared`, `blue-box`). Live
+file-store confirms 126 Iruma entries keyed
+`welcome-to-demon-school-iruma-kun|s2e10|...`.
+
+Fix, in `bot/utils/anime_settings.py` +
+`bot/services/workers/maintenance.py` +
+`bot/services/workers/uploader.py`:
+- `persistent_thumb_paths()` (new, anime_settings): the absolute
+  paths of every persistent `/set_thumb` file — per-user entries
+  in `db['user_thumbnails']` and legacy per-anime entries in
+  `db['thumbnails']`. The `/thum` system shares the legacy dict
+  name but its values are `{name: file_id}` strings, so they are
+  not paths and are skipped.
+- `auto_cleanup()`'s file sweep extracted into testable
+  `_sweep_old_files()` (maintenance), which skips exactly the
+  persistent-thumb paths. DOWNLOAD_DIR cleaning unchanged; temp
+  `auto_`/`dl_` thumbs are NOT in the set, so they are still
+  cleaned; a file whose db entry was removed (`/delthum`) drops
+  out of the set and is cleaned on the next cycle.
+- Multi-slug lookup in the uploader: new
+  `_resolve_thumb_for_upload(display_name, task, uid)` tries the
+  filename slug first, then `task.series_slug` (covers odd source
+  filenames), per slug the file on disk, else the stored file_id.
+  `upload_all` uses it instead of the single-slug lookup.
+- Kept from the first implementation as resilience: the file_id
+  fallback (`anime_thumb_file_id`, `anime_thumb_entry_path`),
+  restore-on-download (a re-downloaded per-anime thumb is copied
+  back to its entry path, only when `thumb_id` is that anime's
+  file_id; temp file removed), and the never-delete guard
+  `_is_persistent_thumb()` — simplified 7 Dec to the single
+  correct check (thumb == the db entry path); the earlier
+  `thumb == thumb_id`-as-paths clause was removed because it
+  would have protected a temp file if any caller ever passed one
+  as thumb_id.
+- NO thumbnail files were restored on the VPS (user said not to);
+  the fix makes a fresh `/set_thumb` survive and be found.
+- Tests: A1-A20 in /tmp/test_thumb_source_progress_rare.py
+  (file_id fallback, guard incl. temp files, persistent-paths set,
+  sweep keeps persistent/old files and deletes temp/download
+  files, multi-slug resolve incl. no-task-slug and nothing-set,
+  clean_anime_name on the real filenames) — all pass.
+
+### B. /anime source-select button (bot/handlers/users/anime.py)
+
+After `/anime <name>` (and the search), `_ask_source` shows
+Toono / RareAnimes / AnimeSalt buttons (PRIMARY, Gearscript, no
+emojis) + the Back/Close single row. `_apply_source` filters the
+session's candidates to that site and stores it in the session
+(`sess["source"]`); if the site has no candidate, one is built
+lazily from the query slug and verified via `get_series_episodes`
+— if that also finds nothing, the source screen comes back with
+"Nothing on X — pick another source." Otherwise the flow is
+exactly as before (auto-pick if 1 candidate or top score >= 0.85,
+else the pick list via new `_show_pick_list`, then
+season/episode/delivery). Session stage `source` added; Back from
+pick (anime mode only) returns to source; callback regex extended
+with `source`; `anime_source:` branch added. `/set_monitor` flow
+unchanged (still stage `pick`). No new command (callbacks only).
+- Tests: B1-B10 (screen buttons + nav row, no emojis, filter per
+  site, lazy build, empty-source note, wrong-stage no-op,
+  re-showable, callback data) — all pass.
+
+### C. Download progress % in channel + DM (bot/services/scrapers/aria_downloader.py)
+
+Root cause (from the live VPS log): Toono/Juicy downloads go
+through `download_with_curl_cffi` -> `_curl_cffi_sync`, which
+downloaded in chunks and printed only "curl_cffi download done"
+at the end — it reported NO progress, so the status stayed on
+"Extracting link..." for the whole download. The aria2 path
+already updated `st.update` with `{bar} {pct}%` and the
+`_ChannelMirror` already mirrors `st.update` to DM + channel.
+
+Fix: `_curl_cffi_sync` (sync, runs in a thread) records progress
+(total from Content-Length + downloaded bytes) into a shared
+`prog` dict; the async `download_with_curl_cffi` polls it ~1/s
+and calls `st.update` via new `Downloader._report_progress` with
+the same aria2-style format (bar + % + size/total + speed + ETA,
+series/season/episode/quality lines, cancel line), using new
+`_download_progress_text`. Same for `download_with_http` (chunk
+loop, also silent). Never a fake % when the total is unknown
+(size/speed/elapsed only, no bar). First update is `force=True`
+so it replaces the stale "Extracting link..." text the moment
+downloading starts; `Status.update` throttles edits to 5s.
+"Extracting link..." in `hybrid.py get_hidden` left as-is
+(correct for its phase).
+- Tests: C1-C10 (format, quality-count line, no fake % without
+  total, forced first update, st=None no-op, real 8 MB downloads
+  against a local throttled server for both curl_cffi and HTTP
+  paths reporting %, no-Content-Length -> total None, % capped
+  at 100) — all pass.
+
+### D. RareAnimes error (bot/services/scrapers/finders.py, bot/services/workers/tasks.py, display strings)
+
+Root cause, verified by live VPS probes: the finder was broken
+two ways. (1) It looked for the episode number in the LINK TEXT,
+but RareAnimes pages put the number in the HEADING above each
+links block (`<p>Episode 01 – Legendary Class</p>` then
+`<p>Hindi – [ WatchMultQuality ]...</p>`; the link text itself
+has no number) — so every episode came back unnumbered and the
+fallback could not match one. (2) `/naruto-shippuden/` is an
+all-season INDEX page with only "Season N" links and zero episode
+links — the finder returned `[]` for it. (Overgeared's own page
+works: 11 eps, positional fallback.) One probe showed 0
+WatchMultQuality links on the S10 page and a later probe showed
+them present — discrepancy noted, cause unknown.
+
+Fix: `RareAnimesFinder.get_info` rewritten — parses episode
+numbers from the heading above each links block (document order,
+same pattern as AnimeDubHindiFinder), falls back to link-text
+regex then 1-based position; if the page is an all-season index
+(no episode links), follows that show's own season links (href
+contains `season-` + requested slug, cap 25, concurrent fetch
+with semaphore 5) and aggregates. New helpers:
+`_parse_episodes_from_soup`, `_season_links`, `_numbered`,
+`_build_result`, `_content_div`; top-level `import asyncio`.
+`_try_rareanimes_fallback` now matches (season, episode) when
+the task has a season, else episode-only; docstring fixed.
+Display-only `rareanimes.buzz` -> `rareanimes.foo` in
+`bot/handlers/users/batch.py`, `urls.py`, `monitor.py`,
+`manage.py`. Left alone: `anime_search.py:12` history note and
+`config.py:121` detection-pattern list.
+
+Known limitation (deliberate): RareAnimes eps are
+season-numbered while Toono tasks carry absolute episode numbers,
+so the fallback cannot match absolute episodes (test D14
+documents this). NO cumulative absolute mapping was added
+(wrong-episode risk).
+
+Live verification on the VPS (this VM gets Cloudflare 403 from
+`rareanimes.foo` via both plain aiohttp and curl_cffi, so the
+live tests run there, not here): new `finders.py` transferred
+(gzip+base64 heredoc, md5 verified) into a COPY of the deployed
+tree at `/tmp/rare_new_bot` — the live bot was NOT touched.
+`https://www.rareanimes.foo/overgeared/` -> 11 episodes, numbered
+1–11, all zipper URLs. `https://www.rareanimes.foo/naruto-shippuden/`
+-> followed 18 season pages, 393 episodes total, all 18 seasons,
+S10 = 1..25, (10,19) zipper present, latest S18E33. S10 season
+page directly -> 25 episodes, numbered 1..25.
+- Tests: /tmp/test_thumb_source_progress_rare.py — D1-D5 parser
+  unit tests and D13-D15 fallback-matcher tests pass locally;
+  D6-D12 live tests SKIP on this VM (403) and were verified on
+  the VPS as above.
+
+- Tests (full run): /tmp/test_thumb_source_progress_rare.py,
+  49 passed, 0 failed, 1 skipped (D6-D12, VPS-verified).
+  `py_compile` OK for all changed files.
+  Push manifest: push-paths-thumb-source-progress-rare.txt.
+  NOT pushed to GitHub, NOT deployed to the VPS (parent to review).

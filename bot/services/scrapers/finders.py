@@ -1,4 +1,5 @@
 
+import asyncio
 import re
 import traceback
 
@@ -284,7 +285,6 @@ class RareAnimesFinder:
                 print("❌ Website load failed!")
                 return None, None, None, []
 
-
             title = "Unknown"
             if soup.title:
                 raw_title = soup.title.string.strip()
@@ -292,7 +292,6 @@ class RareAnimesFinder:
                 title = re.sub(r"\s*[-|]\s*(Rare\s*Toons?\s*India|RareAnimes).*$", "", raw_title, flags=re.I)
                 title = re.sub(r"\s*(Hindi\s*Dubbed\s*)?Episodes?\s*Download.*$", "", title, flags=re.I)
                 title = title.strip()
-
 
             season = 1
             season_match = re.search(r"season[- ]?(\d+)", url, re.I)
@@ -307,123 +306,182 @@ class RareAnimesFinder:
             if self.st:
                 await self.st.update(font(f"📺 **{title}**\n\n🔍 Finding episodes..."))
 
+            # Episodes from this page (a season page). A multi-season
+            # show resolves to an all-season INDEX page instead
+            # (e.g. /naruto-shippuden/ -> "...-all-season-..."), which
+            # has no episode links at all — only "Season N" links. Then
+            # follow every season page and aggregate.
+            season_eps = self._parse_episodes_from_soup(soup, season)
+            if season_eps:
+                return self._build_result(title, season, season_eps)
 
-            content_div = soup.find("div", class_="entry-content")
-            if not content_div:
-                content_div = soup.find("div", class_="post-content")
-            if not content_div:
-                content_div = soup.find("article")
-            if not content_div:
-                content_div = soup
-
-
-
-
-            all_episodes = []
-            all_links = content_div.find_all("a")
-
-            keywords = [
-                "watchmultiquality", "watchmultquality", "multiquality",
-                "multi-quality", "multquality",
-            ]
-
-            for link in all_links:
-                text = link.get_text().strip()
-                clean_text = text.lower().replace(" ", "").replace("-", "").replace("_", "")
-                href = link.get("href")
-
-                if not href:
-                    continue
-
-
-                is_quality_link = False
-                for keyword in keywords:
-                    if keyword.replace("-", "") in clean_text:
-                        is_quality_link = True
-                        break
-
-                if not is_quality_link:
-                    continue
-
-
-                ep_num = None
-                ep_match = re.search(r"episode[_\s-]*(\d+)|ep[_\s-]*(\d+)|e(\d+)", text, re.IGNORECASE)
-                if ep_match:
-                    ep_num = int(ep_match.group(1) or ep_match.group(2) or ep_match.group(3))
-
-
-                has_hindi = "hindi" in text.lower()
-
-                all_episodes.append({
-                    "text": text,
-                    "url": href,
-                    "episode_number": ep_num,
-                    "has_hindi": has_hindi,
-                })
-
-            if not all_episodes:
+            season_links = self._season_links(soup, url)
+            if not season_links:
                 print("❌ No episodes found!")
                 return title, season, None, []
+            print(f"   📑 Index page — following {len(season_links)} season page(s)...")
+            all_eps = []
+            last_season = season
+            sem = asyncio.Semaphore(5)
 
+            async def _fetch_season(snum, surl):
+                async with sem:
+                    ssoup = await self.get_soup(surl)
+                    if not ssoup:
+                        return []
+                    return self._numbered(
+                        self._parse_episodes_from_soup(ssoup, snum), snum
+                    )
 
-            seen_urls = set()
-            unique_episodes = []
-            for ep in all_episodes:
-                if ep["url"] not in seen_urls:
-                    seen_urls.add(ep["url"])
-                    unique_episodes.append(ep)
-
-            all_episodes = unique_episodes
-
-            print(f"\n✅ Total {len(all_episodes)} episode(s) found")
-
-
-            for ep in all_episodes:
-                hindi_mark = "🇮🇳" if ep["has_hindi"] else "  "
-                ep_mark = f"[EP{ep['episode_number']}]" if ep["episode_number"] else "[???]"
-                print(f"   {hindi_mark} {ep_mark} {ep['text'][:50]}...")
-
-
-
-
-            hindi_episodes = [ep for ep in all_episodes if ep["has_hindi"]]
-
-            if hindi_episodes:
-                numbered_hindi = [ep for ep in hindi_episodes if ep["episode_number"] is not None]
-                if numbered_hindi:
-                    selected = max(numbered_hindi, key=lambda x: x["episode_number"])
-                    print(f"\n🎯 Selection: Highest Hindi Episode (EP{selected['episode_number']})")
-                else:
-                    selected = hindi_episodes[-1]
-                    print("\n🎯 Selection: Last Hindi Episode")
-            else:
-                numbered = [ep for ep in all_episodes if ep["episode_number"] is not None]
-                if numbered:
-                    selected = max(numbered, key=lambda x: x["episode_number"])
-                    print(f"\n🎯 Selection: Highest Episode (EP{selected['episode_number']})")
-                else:
-                    selected = all_episodes[-1]
-                    print("\n🎯 Selection: Last Episode")
-
-            latest_ep = selected["episode_number"] or len(all_episodes)
-
-            print(f"📺 Selected: {selected['text'][:50]}...")
-            print(f"🔗 URL: {selected['url'][:60]}...")
-            print(f"{'=' * 50}\n")
-
-
-            episodes_list = []
-            for ep in all_episodes:
-                ep_num = ep["episode_number"] or (all_episodes.index(ep) + 1)
-                episodes_list.append((season, ep_num, ep["url"]))
-
-            return title, season, latest_ep, episodes_list
+            results = await asyncio.gather(
+                *[_fetch_season(snum, surl) for snum, surl in season_links],
+                return_exceptions=True,
+            )
+            for (snum, _surl), res in zip(season_links, results):
+                if isinstance(res, Exception) or not res:
+                    continue
+                last_season = max(last_season, snum)
+                all_eps.extend(res)
+            if not all_eps:
+                print("❌ No episodes found!")
+                return title, season, None, []
+            return self._build_result(title, last_season, all_eps)
 
         except Exception as e:
             print(f"❌ RareAnimesFinder error: {e}")
             traceback.print_exc()
             return None, None, None, []
 
+    # --- episode parsing (7 Dec 2026, RareAnimes fix) -----------------
+    # The episode links themselves say only "WatchMultQuality" — no
+    # number anywhere in the link text. The number lives in the
+    # heading just above the links block:
+    #   <p>Episode 01 – Legendary Class</p><hr/>
+    #   <p>Hindi – [ WatchMultQuality ] [ HubCloud ] ...</p>
+    # So the page is walked in document order, tracking the current
+    # episode from those headings (same pattern as
+    # AnimeDubHindiFinder.parse_episodes). A link with no heading
+    # before it falls back to the old link-text regex, then to its
+    # position in the list (1-based, per season page).
+    _EP_HEADING_RE = re.compile(r"^Episode\s*0?(\d+)\b", re.I)
+    _EP_LINK_RE = re.compile(r"episode[_\s-]*(\d+)|ep[_\s-]*(\d+)|e(\d+)", re.I)
+    _QUALITY_KEYWORDS = (
+        "watchmultiquality", "watchmultquality", "multiquality",
+        "multi-quality", "multquality",
+    )
+
+    def _content_div(self, soup):
+        content_div = soup.find("div", class_="entry-content")
+        if not content_div:
+            content_div = soup.find("div", class_="post-content")
+        if not content_div:
+            content_div = soup.find("article")
+        if not content_div:
+            content_div = soup
+        return content_div
+
+    def _parse_episodes_from_soup(self, soup, season):
+        """[{'text','url','episode_number','has_hindi'}] for one season page."""
+        content_div = self._content_div(soup)
+        found = []
+        current_ep = None
+        for el in content_div.find_all(
+            ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "div", "span", "strong", "a"]
+        ):
+            if el.name == "a":
+                href = el.get("href")
+                if not href:
+                    continue
+                text = el.get_text().strip()
+                clean_text = text.lower().replace(" ", "").replace("-", "").replace("_", "")
+                if not any(k.replace("-", "") in clean_text for k in self._QUALITY_KEYWORDS):
+                    continue
+                ep_num = current_ep
+                if ep_num is None:
+                    ep_match = self._EP_LINK_RE.search(text)
+                    if ep_match:
+                        ep_num = int(ep_match.group(1) or ep_match.group(2) or ep_match.group(3))
+                found.append({
+                    "text": text,
+                    "url": href,
+                    "episode_number": ep_num,
+                    "has_hindi": "hindi" in text.lower(),
+                })
+                continue
+            text = el.get_text(" ", strip=True)
+            if text and len(text) < 80:
+                m = self._EP_HEADING_RE.match(text)
+                if m:
+                    current_ep = int(m.group(1))
+        return found
+
+    def _season_links(self, soup, url):
+        """[(season, url)] for the season pages an index page links to.
+
+        Only links to THIS show's own season pages: the href must be
+        on rareanimes.foo, contain 'season-' and the slug of the page
+        that was requested (so the nav's links to other shows' seasons
+        are ignored)."""
+        slug = re.sub(r"^.*/", "", (url or "").rstrip("/"))
+        slug = re.sub(r"[^a-z0-9-]", "", slug.lower())
+        out = []
+        seen = set()
+        for link in soup.find_all("a", href=True):
+            text = link.get_text(" ", strip=True)
+            m = re.match(r"^(?:Watching\s+)?Season\s*(\d+)", text, re.I)
+            if not m:
+                continue
+            href = link.get("href") or ""
+            if "season-" not in href.lower():
+                continue
+            if slug and slug not in href.lower():
+                continue
+            if "rareanimes" in href.lower() and ".foo" not in href.lower() and ".buzz" not in href.lower():
+                continue
+            if href in seen:
+                continue
+            seen.add(href)
+            out.append((int(m.group(1)), href))
+        out.sort()
+        return out[:25]
+
+    def _numbered(self, found, season):
+        """(season, ep, url) tuples; unnumbered episodes get their
+        1-based position in document order within this season."""
+        out = []
+        for i, ep in enumerate(found):
+            ep_num = ep["episode_number"] or (i + 1)
+            out.append((season, ep_num, ep["url"]))
+        return out
+
+    def _build_result(self, title, season, found):
+        """(title, season, latest_ep, eps) from parsed episode dicts.
+
+        `found` may already be (season, ep, url) tuples (multi-season
+        aggregate) or plain dicts from one season page."""
+        if found and isinstance(found[0], tuple):
+            episodes_list = list(found)
+        else:
+            episodes_list = self._numbered(found, season)
+        # Dedupe by URL, keep first (document order).
+        seen_urls = set()
+        unique = []
+        for item in episodes_list:
+            if item[2] not in seen_urls:
+                seen_urls.add(item[2])
+                unique.append(item)
+        episodes_list = unique
+        print(f"\n✅ Total {len(episodes_list)} episode(s) found")
+        numbered = [ep for ep in episodes_list if ep[1] is not None]
+        if numbered:
+            latest_ep = max(ep[1] for ep in numbered)
+            last_season = max(ep[0] for ep in numbered)
+        else:
+            latest_ep = len(episodes_list)
+            last_season = season
+        print(f"📺 Latest: Season {last_season} Ep {latest_ep}")
+        print(f"{'=' * 50}\n")
+        return title, last_season, latest_ep, episodes_list
     async def resolve_codedew(self, codedew_url):
         print("⏳ Resolving Codedew...")
         print(f"🔗 URL: {codedew_url[:60]}...")

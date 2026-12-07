@@ -92,6 +92,56 @@ def _browser_headers(url, referer, user_agent):
     }
 
 
+def _download_progress_text(task, quality, downloaded, total_bytes, start, url, num=None, total_q=None):
+    """aria2-style download progress text for the curl_cffi / HTTP paths.
+
+    Same layout as the aria2 update (bar + % + size/total + speed +
+    ETA, series/season/episode/quality lines, cancel line) so DM and
+    the channel mirror show the same thing whichever downloader runs.
+    When the total is unknown (no Content-Length) there is no bar and
+    no % — only size, speed and elapsed. A % is never faked.
+    """
+    elapsed = max(time.time() - start, 0.001)
+    speed = downloaded / elapsed
+    source_url = getattr(task, "swift_url", None) or url or ""
+    url_display = source_url[:42] + "..." if len(source_url) > 45 else (source_url or "—")
+    clean_series = clean_anime_name(task.series_name)
+    if not clean_series or clean_series in ["Unknown", ""]:
+        clean_series = task.series_name
+    ep_display = task.episode or "N/A"
+    season_display = getattr(task, "season", None) or "N/A"
+    batch_line = ""
+    if getattr(task, "batch_mode", False):
+        batch_line = f"\n📑 Batch: Ep {task.current_episode}/{task.total_episodes}"
+    count_line = ""
+    if num and total_q:
+        count_line = f"\n\n📊 Downloading {num}/{total_q} qualities"
+    if total_bytes:
+        pct = min((downloaded / total_bytes) * 100, 100)
+        eta = (total_bytes - downloaded) / speed if speed > 0 else 0
+        bar = progress_bar(pct)
+        mid = (f"{bar} **{pct:.1f}%**\n\n"
+               f"📦 {fmt_bytes(downloaded)} / {fmt_bytes(total_bytes)}\n"
+               f"⚡ {fmt_bytes(speed)}/s | ⏱️ {fmt_time(eta)}")
+    else:
+        mid = (f"📦 {fmt_bytes(downloaded)}\n"
+               f"⚡ {fmt_bytes(speed)}/s • ⏱️ {fmt_time(elapsed)} elapsed")
+    return f"""
+📥 **Downloading...**
+🔗 `{url_display}`
+
+🎬 **{clean_series}**
+🏝️ Season: {season_display}
+📔 Episode: {ep_display}
+🎥 Quality: {quality.upper()}
+🎙️ Language: Detecting...
+
+{mid}{count_line}{batch_line}
+
+❌ Cancel: `/cancel {task.cancel_id}`
+"""
+
+
 
 
 
@@ -103,6 +153,22 @@ class Downloader:
 
     def save_cookies_netscape(self, cookies, path):
         save_cookies_netscape(cookies, path)
+
+    async def _report_progress(self, url, quality, downloaded, total_bytes, start, num=None, total_q=None, force=False):
+        """One download progress update (DM + channel mirror via st).
+
+        Status.update throttles to PROGRESS_UPDATE_INTERVAL (5s); the
+        first update of a download is forced so it replaces the stale
+        "Extracting link..." text the moment the download starts
+        (7 Dec 2026: that text stayed up for the whole Toono/Juicy
+        download because the curl_cffi path never reported anything).
+        """
+        if not self.st:
+            return
+        text = _download_progress_text(
+            self.task, quality, downloaded, total_bytes, start, url, num, total_q
+        )
+        await self.st.update(font(text), force=force)
 
     async def download_with_aria2(self, url, cookie_file, referer, user_agent, quality, num, total):
         start_time = time.time()
@@ -362,7 +428,7 @@ class Downloader:
 
         return None
 
-    async def download_with_http(self, url, referer, user_agent, quality):
+    async def download_with_http(self, url, referer, user_agent, quality, num=None, total=None):
         headers = _browser_headers(url, referer, user_agent)
         parsed = urllib.parse.urlparse(url)
         try:
@@ -383,7 +449,15 @@ class Downloader:
                     if not fname.lower().endswith(".mp4"):
                         fname = fname + ".mp4"
                     out_path = os.path.join(self.dir, fname)
-                    total = 0
+                    total_size = None
+                    try:
+                        total_size = int(resp.headers.get("Content-Length") or 0) or None
+                    except (TypeError, ValueError):
+                        total_size = None
+                    downloaded = 0
+                    start = time.time()
+                    first = True
+                    last_report = 0
                     with open(out_path, "wb") as fh:
                         async for chunk in resp.content.iter_chunked(1024 * 256):
                             if self.task.cancelled:
@@ -398,9 +472,20 @@ class Downloader:
                                 return None
                             if chunk:
                                 fh.write(chunk)
-                                total += len(chunk)
-                    if total > 1024 and os.path.exists(out_path):
-                        print(f"      ✅ HTTP download done: {fmt_bytes(total)}")
+                                downloaded += len(chunk)
+                                # Progress (7 Dec 2026): this path used
+                                # to download in silence like curl_cffi.
+                                # Report ~1/s; Status.update throttles
+                                # the actual Telegram edits to 5s.
+                                if self.st and time.time() - last_report >= 1:
+                                    last_report = time.time()
+                                    await self._report_progress(
+                                        url, quality, downloaded, total_size,
+                                        start, num, total, force=first,
+                                    )
+                                    first = False
+                    if downloaded > 1024 and os.path.exists(out_path):
+                        print(f"      ✅ HTTP download done: {fmt_bytes(downloaded)}")
                         return out_path
                     try:
                         os.remove(out_path)
@@ -411,7 +496,7 @@ class Downloader:
             print(f"      ❌ HTTP download error: {e}")
             return None
 
-    def _curl_cffi_sync(self, url, referer, user_agent, quality):
+    def _curl_cffi_sync(self, url, referer, user_agent, quality, prog=None):
         try:
             from curl_cffi import requests as crequests
         except Exception as e:
@@ -436,7 +521,16 @@ class Downloader:
             if not fname.lower().endswith(".mp4"):
                 fname = fname + ".mp4"
             out_path = os.path.join(self.dir, fname)
-            total = 0
+            # Total for the progress % (Content-Length when the server
+            # sends one; None means "unknown — never fake a %").
+            # prog is a dict shared with the async poller: this sync
+            # worker runs in a thread and cannot await st.update.
+            if prog is not None:
+                try:
+                    prog["total"] = int(r.headers.get("Content-Length") or 0) or None
+                except (TypeError, ValueError):
+                    prog["total"] = None
+            downloaded = 0
             with open(out_path, "wb") as fh:
                 for chunk in r.iter_content(1024 * 256):
                     if self.task.cancelled:
@@ -451,9 +545,11 @@ class Downloader:
                         return None
                     if chunk:
                         fh.write(chunk)
-                        total += len(chunk)
-            if total > 1024 and os.path.exists(out_path):
-                print(f"      ✅ curl_cffi download done: {fmt_bytes(total)}")
+                        downloaded += len(chunk)
+                        if prog is not None:
+                            prog["downloaded"] = downloaded
+            if downloaded > 1024 and os.path.exists(out_path):
+                print(f"      ✅ curl_cffi download done: {fmt_bytes(downloaded)}")
                 return out_path
             try:
                 os.remove(out_path)
@@ -464,11 +560,28 @@ class Downloader:
             print(f"      ❌ curl_cffi download error: {e}")
             return None
 
-    async def download_with_curl_cffi(self, url, referer, user_agent, quality):
+    async def download_with_curl_cffi(self, url, referer, user_agent, quality, num=None, total=None):
         os.makedirs(self.dir, exist_ok=True)
-        return await asyncio.to_thread(
-            self._curl_cffi_sync, url, referer, user_agent, quality
+        # Progress (7 Dec 2026): this path used to download in silence
+        # and only print "curl_cffi download done" at the end, so the
+        # status stayed on "Extracting link..." for the whole Toono /
+        # Juicy download. The sync worker records bytes into prog and
+        # this loop polls it (~1/s) and reports the same aria2-style
+        # progress; Status.update throttles the edits to 5s.
+        prog = {"total": None, "downloaded": 0, "start": time.time()}
+        worker = asyncio.create_task(
+            asyncio.to_thread(self._curl_cffi_sync, url, referer, user_agent, quality, prog)
         )
+        first = True
+        while not worker.done():
+            await asyncio.sleep(1)
+            if self.st and (prog["downloaded"] > 0 or prog["total"]):
+                await self._report_progress(
+                    url, quality, prog["downloaded"], prog["total"],
+                    prog["start"], num, total, force=first,
+                )
+                first = False
+        return await worker
 
     async def download(self, swift):
         files = []
@@ -705,6 +818,7 @@ class Downloader:
                                         link_referer.get(link, original_swift_url),
                                         user_agent,
                                         quality,
+                                        i, len(found_links),
                                     ),
                                     timeout=1800,
                                 )
@@ -746,7 +860,8 @@ class Downloader:
                                     link,
                                     link_referer.get(link, original_swift_url),
                                     user_agent,
-                                    quality
+                                    quality,
+                                    i, len(found_links),
                                 )
                                 if f and os.path.exists(f) and os.path.getsize(f) > 10240:
                                     files.append(f)

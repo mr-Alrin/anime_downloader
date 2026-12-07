@@ -84,10 +84,11 @@ async def _notify_owner_toono_error(task, reason):
 async def _try_rareanimes_fallback(task, st):
     """Try the same episode on RareAnimes. Returns files (maybe []).
 
-    Domain moved 5 Dec 2026: rareanimes.app no longer serves the site;
-    it is now www.rareanimes.buzz (season pages on rareanimes.foo).
-    The old raretoonsindia.me domain serves gambling spam. It is
-    attempted honestly, never faked.
+    RareAnimes pages are season-numbered: the episode to find is the
+    task's (season, episode) pair, not the absolute episode number
+    (a Toono task for Naruto S10 Ep 215 is RareAnimes S10 Ep 19).
+    The finder returns season-numbered episodes, so match season +
+    episode when the task has a season, else episode only.
     """
     print("   🎭 Toono failed — trying RareAnimes fallback...")
     try:
@@ -108,17 +109,20 @@ async def _try_rareanimes_fallback(task, st):
             print("   ❌ RareAnimes fallback: no episodes found")
             return []
         ep_num = getattr(task, "episode", None)
+        season_num = getattr(task, "season", None)
         ep_url = None
         for item in eps:
             if isinstance(item, tuple) and len(item) >= 3:
                 try:
+                    if season_num and int(item[0]) != int(season_num):
+                        continue
                     if ep_num and int(item[1]) == int(ep_num):
                         ep_url = item[2]
                         break
                 except (TypeError, ValueError):
                     continue
         if not ep_url:
-            print(f"   ❌ RareAnimes fallback: episode {ep_num} not found")
+            print(f"   ❌ RareAnimes fallback: episode S{season_num}E{ep_num} not found")
             return []
         dl = Downloader(task, st)
         files = await dl.download(ep_url)

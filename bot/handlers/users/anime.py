@@ -1,6 +1,7 @@
 """Interactive per-anime commands (user spec, 4 Dec 2026).
 
-/anime <name>        — fuzzy search, pick season, pick episode/range,
+/anime <name>        — fuzzy search, pick a source (Toono / RareAnimes /
+                       AnimeSalt), pick season, pick episode/range,
                        download with Toono -> RareAnimes -> AnimeSalt
                        fallback (owner gets a DM when Toono errors).
 /set_channel <id> <anime name> — channel for that anime.
@@ -56,9 +57,9 @@ __all__ = [
 SESSION_TIMEOUT = 180
 WAIT_TIMEOUT = 180
 
-# uid -> {'mode': 'anime'|'monitor', 'stage': 'pick'|'season'|'episodes',
+# uid -> {'mode': 'anime'|'monitor', 'stage': 'source'|'pick'|'season'|'episodes',
 #         'query', 'candidates', 'picked', 'title', 'slug', 'series_url',
-#         'site', 'eps', 'seasons', 'season', 'time'}
+#         'site', 'source', 'eps', 'seasons', 'season', 'time'}
 anime_sessions = {}
 # uid -> {'slug', 'name', 'time'}
 user_waiting_thumb = {}
@@ -149,6 +150,103 @@ def _parse_episode_range(text):
         n = int(m.group(1))
         return (n, n)
     return None
+
+
+async def _ask_source(c, chat_id, uid, note=None):
+    """Source picker (7 Dec 2026, user asked): after /anime <name>,
+    the user picks where to get it from — Toono, RareAnimes or
+    AnimeSalt — before the normal season/episode flow."""
+    sess = anime_sessions.get(uid)
+    if not sess:
+        return
+    body = (
+        f"Show: `{sess.get('query', '')}`\n\n"
+        "Pick a source:"
+    )
+    if note:
+        body += f"\n\n{note}"
+    rows = [[
+        primary_btn(font("Toono"), callback_data="anime_source:toono"),
+        primary_btn(font("RareAnimes"), callback_data="anime_source:rareanimes"),
+        primary_btn(font("AnimeSalt"), callback_data="anime_source:animesalt"),
+    ]]
+    rows.append(_nav_row())
+    await send_screen(c, chat_id, font(_screen("Choose a Source", body)),
+                      reply_markup=kb(rows))
+
+
+async def _show_pick_list(c, chat_id, uid):
+    """Candidate list for the session (already filtered to the chosen
+    source by _apply_source)."""
+    sess = anime_sessions.get(uid)
+    if not sess:
+        return
+    cands = sess.get("candidates") or []
+    rows = []
+    for i, cand in enumerate(cands[:8]):
+        label = cand["title"][:28]
+        rows.append([primary_btn(font(label), callback_data=f"anime_pick:{i}")])
+    text = font(_screen(
+        "Choose an Anime",
+        f"I found `{len(cands)}` results for `{sess.get('query', '')}`.\n\nChoose one:",
+    ))
+    await send_screen(c, chat_id, text, reply_markup=kb(rows + [_nav_row()]))
+
+
+async def _apply_source(c, q, uid, site):
+    """User tapped a source button — filter candidates to that site.
+
+    Search rarely returns a candidate for every site (Toono search
+    finds Toono, the slug guess adds AnimeSalt only when Toono missed
+    it, RareAnimes never), so when the chosen site has no candidate
+    yet, one is built lazily from the query slug and verified by
+    fetching its episodes. If the source has nothing, the source
+    screen comes back with a note instead of failing silently.
+    """
+    sess = anime_sessions.get(uid)
+    if not sess or sess.get("stage") != "source":
+        return
+    sess["source"] = site
+    cands = sess.get("candidates") or []
+    mine = [cand for cand in cands if cand.get("site") == site]
+    if not mine:
+        slug = (cands[0]["slug"] if cands else normalize_slug(sess.get("query") or ""))
+        if slug:
+            url_for = {
+                "toono": toono_series_url,
+                "animesalt": animesalt_series_url,
+                "rareanimes": rareanimes_series_url,
+            }.get(site)
+            if url_for:
+                url = url_for(slug)
+                try:
+                    title, _ls, _latest, eps = await get_series_episodes(site, url)
+                except Exception as e:
+                    print(f"   ❌ Source check {site} error: {e}")
+                    title, eps = None, []
+                if title and eps:
+                    mine = [{
+                        "title": title,
+                        "slug": slug,
+                        "site": site,
+                        "series_url": url,
+                        "score": 1.0,
+                    }]
+    if not mine:
+        sess["time"] = time.time()
+        site_name = {"toono": "Toono", "rareanimes": "RareAnimes", "animesalt": "AnimeSalt"}.get(site, site)
+        await _ask_source(c, q.message.chat.id, uid,
+                          note=f"Nothing on {site_name} — pick another source.")
+        return
+    # From here the session only carries this source's candidates, so
+    # the pick list, _pick_candidate and Back all index the same list.
+    sess["candidates"] = mine
+    sess["stage"] = "pick"
+    sess["time"] = time.time()
+    if len(mine) == 1 or mine[0]["score"] >= 0.85:
+        await _pick_candidate(c, q.message, uid, 0)
+        return
+    await _show_pick_list(c, q.message.chat.id, uid)
 
 
 async def _ask_season(c, chat_id, uid):
@@ -422,26 +520,15 @@ async def cmd_anime(c, m):
 
     anime_sessions[uid] = {
         "mode": "anime",
-        "stage": "pick",
+        "stage": "source",
         "query": query,
         "candidates": candidates,
         "time": time.time(),
     }
 
-    # One clear winner — skip the pick step.
-    if len(candidates) == 1 or candidates[0]["score"] >= 0.85:
-        await _pick_candidate(c, m, uid, 0)
-        return
-
-    rows = []
-    for i, cand in enumerate(candidates[:8]):
-        label = cand["title"][:28]
-        rows.append([primary_btn(font(label), callback_data=f"anime_pick:{i}")])
-    text = font(_screen(
-        "Choose an Anime",
-        f"I found `{len(candidates)}` results for `{query}`.\n\nChoose one:",
-    ))
-    await send_screen(c, m.chat.id, text, reply_markup=kb(rows + [_nav_row()]))
+    # Source first (7 Dec 2026, user asked): Toono / RareAnimes /
+    # AnimeSalt, then the normal pick -> season -> episode flow.
+    await _ask_source(c, m.chat.id, uid)
 
 
 @bot.on_message(filters.command("set_channel"))
@@ -676,7 +763,7 @@ async def cmd_set_rename(c, m):
     )), reply_markup=_nav_kb())
 
 
-@bot.on_callback_query(filters.regex(r"^anime_(pick|back|home|close|help|season|eps)"))
+@bot.on_callback_query(filters.regex(r"^anime_(pick|back|home|close|help|season|eps|source)"))
 async def anime_callback(c, q):
     uid = q.from_user.id
     data = q.data
@@ -715,6 +802,17 @@ async def anime_callback(c, q):
                     pass
                 await _home_screen(c, q.message)
                 return
+            if sess.get("stage") == "pick" and sess.get("mode") == "anime":
+                # Back from the candidate list goes to the source
+                # picker, not home — the source is part of this flow.
+                sess["stage"] = "source"
+                sess["time"] = time.time()
+                try:
+                    await q.message.delete()
+                except Exception:
+                    pass
+                await _ask_source(c, q.message.chat.id, uid)
+                return
             if sess.get("stage") == "episodes":
                 sess["stage"] = "season"
                 sess["time"] = time.time()
@@ -727,18 +825,11 @@ async def anime_callback(c, q):
             if sess.get("stage") == "season":
                 sess["stage"] = "pick"
                 sess["time"] = time.time()
-                cands = sess.get("candidates") or []
-                rows = []
-                for i, cand in enumerate(cands[:8]):
-                    rows.append([primary_btn(font(cand["title"][:28]), callback_data=f"anime_pick:{i}")])
                 try:
                     await q.message.delete()
                 except Exception:
                     pass
-                await send_screen(c, q.message.chat.id, font(_screen(
-                    "Choose an Anime",
-                    f"I found `{len(cands)}` results for `{sess.get('query', '')}`.\n\nChoose one:",
-                )), reply_markup=kb(rows + [_nav_row()]))
+                await _show_pick_list(c, q.message.chat.id, uid)
                 return
             anime_sessions.pop(uid, None)
             try:
@@ -746,6 +837,20 @@ async def anime_callback(c, q):
             except Exception:
                 pass
             await _home_screen(c, q.message)
+            return
+        if data.startswith("anime_source:"):
+            await q.answer()
+            site = data.split(":", 1)[1]
+            if site not in ("toono", "rareanimes", "animesalt"):
+                return
+            sess = anime_sessions.get(uid)
+            if not sess:
+                return
+            try:
+                await q.message.delete()
+            except Exception:
+                pass
+            await _apply_source(c, q, uid, site)
             return
         if data.startswith("anime_pick:"):
             await q.answer()

@@ -59,7 +59,7 @@ async def cmd_website(c, m):
 📺 **You are not following any anime yet**
 
 Start one with `/set URL`
-Works with: toono.app, rareanimes.buzz, animedubhindi.me
+Works with: toono.app, rareanimes.foo, animedubhindi.me
 """))
 
     text = """📺 **ANIME YOU FOLLOW**

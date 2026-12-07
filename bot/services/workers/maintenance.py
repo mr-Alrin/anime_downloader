@@ -18,6 +18,7 @@ from bot.config import (
 )
 from bot.database import db, save_db, active_downloads
 from bot.utils import fmt_time, is_owner, is_admin, cleanup_old_backups
+from bot.utils.anime_settings import persistent_thumb_paths
 from bot.utils.font import font
 
 
@@ -30,6 +31,37 @@ _rf = False
 
 
 
+
+
+def _sweep_old_files(now=None):
+    """Delete files older than FILE_CLEANUP_TIME from DOWNLOAD_DIR and
+    THUMB_DIR — EXCEPT persistent per-anime thumbnails.
+
+    7 Dec 2026, root cause of "set thumb never shows": this sweep
+    deleted EVERY file in THUMB_DIR older than 50 seconds, so a
+    /set_thumb file was gone within ~5 minutes of being saved — the
+    db entry survived, the file did not, and only Naruto (whose thumb
+    is a file_id re-downloaded fresh each upload) ever showed one.
+    The uploader's never-delete guard could not help: the deletion
+    happened here, in a background loop, not in the uploader. Temp
+    thumbs (auto_/dl_ files) are NOT in the persistent set, so they
+    are still cleaned; a file whose db entry was removed (/delthum)
+    drops out of the set and is cleaned on the next cycle.
+    """
+    now = time.time() if now is None else now
+    keep = persistent_thumb_paths()
+    for d in [DOWNLOAD_DIR, THUMB_DIR]:
+        if not os.path.exists(d):
+            continue
+        for f in os.listdir(d):
+            try:
+                fp = os.path.join(d, f)
+                if os.path.isfile(fp) and now - os.path.getmtime(fp) > FILE_CLEANUP_TIME:
+                    if os.path.abspath(fp) in keep:
+                        continue
+                    os.unlink(fp)
+            except Exception:
+                pass
 
 
 async def auto_cleanup():
@@ -51,15 +83,7 @@ async def auto_cleanup():
                         task.cleanup()
                         del active_downloads[task_id]
 
-            for d in [DOWNLOAD_DIR, THUMB_DIR]:
-                if os.path.exists(d):
-                    for f in os.listdir(d):
-                        try:
-                            fp = os.path.join(d, f)
-                            if os.path.isfile(fp) and now - os.path.getmtime(fp) > FILE_CLEANUP_TIME:
-                                os.unlink(fp)
-                        except:
-                            pass
+            _sweep_old_files(now)
 
             await asyncio.sleep(300)
         except:
