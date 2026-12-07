@@ -31,6 +31,13 @@ class Status:
             except:
                 pass
 
+    async def update_dm(self, t, force=False, parse_mode=None):
+        # DM-only update. On a plain Status this is the same as update();
+        # the channel mirror overrides it so error/final texts never reach
+        # the channel (7 Dec 2026: nothing the bot says may stay in a
+        # channel — errors go to DM only).
+        await self.update(t, force=force, parse_mode=parse_mode)
+
     async def send(self, t):
         try:
             return await self.c.send_message(self.cid, t)

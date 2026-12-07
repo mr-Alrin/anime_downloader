@@ -253,7 +253,29 @@ def _mega_download_sync(mega_url, dest_dir, dest_filename=None):
         return None
 
 
-async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=1800):
+def _mega_file_info_sync(mega_url):
+    """Blocking mega.py file-info lookup (runs in a thread).
+
+    Returns the total file size in bytes, or None. MEGA's API exposes
+    the size before any byte is downloaded, which is what the progress
+    % needs. Best-effort: any failure just means no % (size/speed only).
+    """
+    try:
+        from mega import Mega
+    except ImportError:
+        return None
+    try:
+        m = Mega().login()
+        info = m.get_public_url_info(mega_url)
+        if isinstance(info, dict) and info.get('size'):
+            return int(info['size'])
+        return None
+    except Exception as e:
+        print(f"   ⚠️ MEGA file-info failed: {type(e).__name__}: {str(e)[:100]}")
+        return None
+
+
+async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=1800, st=None, label=None):
     """Download one MEGA file with a hard timeout. None on any failure.
 
     MEGA is unreachable from the dev VM, so this times out there - that is
@@ -267,8 +289,31 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
     like. If the size stops growing for 3 checks in a row, the monitor
     warns that MEGA may be throttling; the download still runs until the
     timeout, it is not killed.
+
+    7 Dec 2026: the monitor also updates the Telegram progress message
+    (st) with the same bar + % + size/total + speed + ETA format the
+    aria2 downloader uses, so the % is visible in DM and (through the
+    channel mirror) in the channel while a MEGA download runs. Before
+    this the message froze with no % for the whole MEGA download - the
+    user asked for the % to always be visible. The total comes from
+    MEGA's file info (fetched first, best-effort); without it the
+    message shows size + speed only, never a made-up %.
     """
+    # Function-level import (same lazy style as mega.py above): avoids
+    # any import cycle with bot.utils at module load.
+    from bot.utils import fmt_bytes as _fmt_b, fmt_time as _fmt_t, progress_bar as _bar
+
     os.makedirs(dest_dir, exist_ok=True)
+
+    # Total size first (fast API call, 20s cap). None = show size/speed
+    # without a % rather than blocking the download on it.
+    total = None
+    try:
+        total = await asyncio.wait_for(
+            asyncio.to_thread(_mega_file_info_sync, mega_url), timeout=20
+        )
+    except Exception:
+        total = None
 
     def _snapshot():
         out = {}
@@ -287,6 +332,7 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
     async def _monitor():
         last_size = 0
         last_time = time.time()
+        start_time = time.time()
         stall_checks = 0
         while not stop.is_set():
             await asyncio.sleep(20)
@@ -317,6 +363,35 @@ async def download_mega_file(mega_url, dest_dir, dest_filename=None, timeout=180
                         "throttling; still waiting (timeout 30m)"
                     )
                     stall_checks = 0
+                # Telegram progress (7 Dec 2026): same bar + % format as
+                # the aria2 downloader, so DM and the channel mirror show
+                # how far the MEGA download is. Only when a file is
+                # actually growing; st.update throttles to 5s anyway.
+                if st is not None and size > 0:
+                    try:
+                        if total:
+                            pct = min((size / total) * 100, 99.9)
+                            eta = (total - size) / speed if speed > 0 else 0
+                            await st.update(f"""
+📥 **Downloading...** (MEGA)
+
+🎬 **{label or fname[:50]}**
+
+{_bar(pct)} **{pct:.1f}%**
+
+📦 {_fmt_b(size)} / {_fmt_b(total)}
+⚡ {_fmt_b(speed)}/s | ⏱️ {_fmt_t(eta)}
+""")
+                        else:
+                            await st.update(f"""
+📥 **Downloading...** (MEGA)
+
+🎬 **{label or fname[:50]}**
+
+📦 {_fmt_b(size)} • ⚡ {_fmt_b(speed)}/s • ⏱️ {_fmt_t(time.time() - start_time)} elapsed
+""")
+                    except Exception:
+                        pass
                 last_size, last_time = size, time.time()
             except Exception:
                 pass
@@ -366,7 +441,7 @@ def parse_animesalt_episode_url(url):
         return None, None, None
 
 
-async def download_animesalt_episode_url(ep_url, dest_dir=None, st=None):
+async def download_animesalt_episode_url(ep_url, dest_dir=None, st=None, label_base=None):
     """Direct AnimeSalt episode URL -> list of downloaded file paths.
 
     Downloads EVERY quality the episode table offers (360p/720p/1080p/
@@ -382,10 +457,20 @@ async def download_animesalt_episode_url(ep_url, dest_dir=None, st=None):
             return files
         print(f"   📦 AnimeSalt offers: {sorted(mega_links)}")
         out_dir = dest_dir or os.getcwd()
+        if not label_base:
+            # Fall back to the slug/season/episode from the URL itself.
+            _slug, _season, _episode = parse_animesalt_episode_url(ep_url)
+            if _slug and _season and _episode:
+                label_base = f"{_slug.replace('-', ' ').title()} • S{_season} Ep {_episode}"
+            else:
+                label_base = ep_url[:60]
         order = {"360p": 1, "480p": 2, "720p": 3, "1080p": 4}
         for quality in sorted(mega_links, key=lambda q: order.get(q, 5)):
             print(f"   📥 AnimeSalt {quality} downloading...")
-            f = await download_mega_file(mega_links[quality], out_dir)
+            f = await download_mega_file(
+                mega_links[quality], out_dir,
+                st=st, label=f"{label_base} • {quality}",
+            )
             if f:
                 files.append(f)
                 print(f"   ✅ AnimeSalt {quality} done!")
@@ -415,7 +500,12 @@ async def fetch_animesalt_episode_files(task, st=None, dest_dir=None):
             return []
         ep_url = episode_url(slug, season, episode)
         out_dir = dest_dir or getattr(task, "directory", None) or os.getcwd()
-        return await download_animesalt_episode_url(ep_url, out_dir)
+        # st was dropped here before 7 Dec 2026, so MEGA downloads never
+        # reported progress to Telegram. Pass it (and a readable label)
+        # through so the % shows in DM and the channel mirror.
+        _name = getattr(task, "series_name", None) or slug.replace('-', ' ').title()
+        label_base = f"{_name} • S{season} Ep {episode}"
+        return await download_animesalt_episode_url(ep_url, out_dir, st=st, label_base=label_base)
     except Exception as e:
         print(f"   ❌ AnimeSalt fallback error: {e}")
         traceback.print_exc()

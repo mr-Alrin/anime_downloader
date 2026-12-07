@@ -233,10 +233,11 @@ class _ChannelMirror:
     User asked: while an episode is being processed for a set channel,
     the progress must be visible IN that channel, not only in DM. One
     transient message per episode task, created lazily on the first
-    update, deleted on success (the posted videos are the record), left
-    as a one-line failed note on failure. Every channel call is guarded
-    — a channel hiccup can never break the upload. DM behaviour is
-    unchanged: send() is DM-only and the batch summary never passes
+    update, deleted when the task ends — success OR failure (7 Dec 2026:
+    nothing the bot says may stay in a channel; even an error must not
+    leave a note there, it goes to DM only). Every channel call is
+    guarded — a channel hiccup can never break the upload. DM behaviour
+    is unchanged: send() is DM-only and the batch summary never passes
     through this wrapper.
     """
 
@@ -261,19 +262,22 @@ class _ChannelMirror:
         except Exception:
             pass
 
+    async def update_dm(self, t, force=False, parse_mode=None):
+        # DM-only update: error and final texts must never be written
+        # into the channel message (7 Dec 2026). Only the DM copy moves.
+        await self._dm.update(t, force=force, parse_mode=parse_mode)
+
     async def send(self, t):
         return await self._dm.send(t)
 
     async def finish(self, ok):
+        # Always delete the channel message — success or failure. The
+        # posted videos are the record on success; on failure the error
+        # goes to DM only (via update_dm / send), never to the channel.
         if self._ch is None or not self._ch.msg:
             return
         try:
-            if ok:
-                await self._ch.msg.delete()
-            else:
-                await self._ch.update(
-                    font("❌ **Didn't work** — see your DM for details."), force=True
-                )
+            await self._ch.msg.delete()
         except Exception:
             pass
 
@@ -308,7 +312,11 @@ async def process_task(task, st):
                 print(f"   🔄 Top-up failed quietly: {msg}")
                 task.status = "failed"
                 return False
-            await st.update(font(msg))
+            # DM-only: the error must never be written into the channel
+            # message (7 Dec 2026) — finish() deletes that message.
+            # force=True: the error must show even if a progress update
+            # landed <5s ago (Status throttles non-forced updates).
+            await st.update_dm(font(msg), force=True)
             task.status = "failed"
             return False
 
@@ -680,7 +688,9 @@ Sites that work: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
 💾 Total size: {fmt_bytes(total)} • 👥 Sent to: {destination_display(task)}{split_notice}
 """
 
-        await st.update(font(complete_msg), force=True, parse_mode=enums.ParseMode.HTML)
+        # DM-only: the completion summary must never sit in the channel
+        # (7 Dec 2026) — finish() deletes the channel progress message.
+        await st.update_dm(font(complete_msg), force=True, parse_mode=enums.ParseMode.HTML)
         task.status = "completed"
         task.upload_success = True
         return True

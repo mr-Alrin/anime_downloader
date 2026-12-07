@@ -957,3 +957,55 @@ Fix — codec check + transcode before upload:
   deploy, watch the log for `[Selenium] ✅ 720p/1080p` lines on a Toono
   episode — that is the proof the Toono path works directly again
   instead of falling back to slow MEGA.
+
+## Channel messages must not stay + MEGA % (7 Dec 2026, ~08:01 IST)
+
+- User: "bot ka msg channel mei reh jaa raa raha hai wo nahi rehna
+  chahiye, koi error bhi aaye toh bot mei aaye na ki channel mei" and
+  "video percentage nahi dikhta channel mei bhi and dm mei bhi".
+- Cause 1 (message stays): `_ChannelMirror.finish(False)` deliberately
+  LEFT a one-line "Didn't work — see your DM" note in the channel on
+  failure, and `_fail()` wrote the error text into the channel message
+  too (`st.update` goes through the mirror to both DM and channel).
+  Top-up tasks failing quietly in DM still left that note in the
+  channel. Success deleted fine; failures stayed.
+- Cause 2 (no %): the aria2 download and the uploader DO render
+  `{bar} **{pct:.1f}%**` — but MEGA downloads (the AnimeSalt fallback,
+  which is where most downloads go while Toono fails) never called
+  `st.update` at all: mega.py has no progress callback and the
+  `_monitor` in animesalt.py only printed size/speed to the LOG. Worse,
+  `fetch_animesalt_episode_files(task, st)` received `st` and DROPPED
+  it — `download_animesalt_episode_url` was called without it — so no
+  progress path even existed for the fallback. The Telegram message
+  (DM and channel mirror alike) froze at its pre-fallback text.
+- Fix 1 (`bot/utils/status.py`, `bot/services/workers/tasks.py`):
+  new `update_dm()` — on plain Status it is update(), on the mirror it
+  updates DM only. `_fail()` now uses `update_dm(..., force=True)` (the
+  force matters: Status throttles non-forced updates to 5s, so an error
+  right after a progress update would otherwise be swallowed).
+  The completion summary also goes through `update_dm`. `finish()`
+  now DELETES the channel message on failure too — nothing the bot
+  says ever stays in a channel; errors go to DM only.
+- Fix 2 (`bot/services/scrapers/animesalt.py`): `download_mega_file`
+  now takes `st` + `label`; the monitor reports the same bar + % +
+  size/total + speed + ETA format as aria2 to `st` every 20s, so the %
+  shows in DM and (via the mirror) in the channel during MEGA
+  downloads. The total comes from MEGA's file info
+  (`_mega_file_info_sync` = `Mega().login().get_public_url_info`,
+  returns `{'size','name'}`, 20s cap, best-effort); without a total
+  the message shows size + speed only, never a made-up %. `st` is now
+  threaded through: `fetch_animesalt_episode_files` -> 
+  `download_animesalt_episode_url` (label from the task's series name,
+  or parsed from the URL) -> `download_mega_file`.
+- Verified: `/tmp/test_channel_mirror_pct.py` — 6 checks, 0 failed
+  (mirror deletes on failure and success, update_dm is DM-only, MEGA
+  monitor reports a growing % to st with a fake growing file, no-total
+  case shows size/speed with no fake %, st+label threading). The
+  % test caught two real issues while being written: the 20s monitor
+  never fires on a <20s download (test download made ~45s), and the
+  non-forced `_fail` update would be throttled (fixed with force=True).
+  `py_compile` OK for all three files.
+- Note: messages already left in a channel by EARLIER failures (e.g.
+  the E265 failed note) are not tracked by the bot and are NOT removed
+  by this fix — they need a manual delete in Telegram. The fix only
+  stops new ones from staying.
