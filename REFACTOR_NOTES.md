@@ -851,3 +851,66 @@ Fix — codec check + transcode before upload:
   user runs `git pull` + restart on the VPS. After pull+restart,
   `/links overgeared` must show the three examples and copy-pasting
   the Toono one must start the batch.
+
+## Bot check: anime stopped arriving + font crash + top-up never ran (7 Dec 2026, 07:02 IST)
+
+- Diagnosis (VPS, live bot PID 23020 on `6c173224`, log since 6 Dec 22:03
+  restart): bot alive, monitor cycling, sites up, disk 48% used. All 7
+  monitored anime are caught up (stored last_episode == latest found on
+  the sites), so no new weekly episode exists to send — that part is
+  normal. Three real bugs found:
+- Bug 1 — `premium_check` crashes for every non-premium user
+  (`bot/utils/access.py:107`): the 3 Dec reword made it call `font(...)`
+  but `access.py` never imported `font`. 7 tracebacks in the log since
+  the restart, from `/anime`, `/links`, `/batch`, `/set_channel`,
+  `/set_monitor` — the user gets silence, no reply at all. Owner/admin/
+  premium users never hit it (they return before the `font()` call).
+- Fix (`bot/utils/access.py` only): added
+  `from bot.utils.font import font`. `font.py` imports only `re`, so no
+  circular import. Whole-codebase scan: this was the ONLY file calling
+  `font()` without importing it.
+- Bug 2 — quality top-up NEVER ran (`bot/services/workers/monitor.py`,
+  `_topup_check`): it looked up the monitored entry with
+  `normalize_slug(series_name) == slug`, but the file-store slug is the
+  short series slug (`overgeared`) while `normalize_slug` of the title
+  gives `overgeared-hindi-watch-download` (title carries a
+  ` — Hindi Watch/Download` suffix). No match, silent `continue`, no log
+  line ever. That is why Overgeared S01E11 stayed 360p-only (file-store
+  entry has channel_id + saved_at set, so it WAS a valid candidate).
+- Fix (`bot/services/workers/monitor.py` only): match the monitored
+  key's slug (`multi_<slug>` for multi-site monitors, plain `<slug>`
+  otherwise), keeping the title-slug comparison as a fallback.
+- Bug 3 — Naruto backlog 263-500 lost (`bot/services/workers/monitor.py`,
+  `monitor()`): when the monitor first saw Ep 500 it saved
+  `last_episode = 500` BEFORE queueing, then queued everything at once;
+  `add_to_queue` refuses past 50 slots, so only the first ~50 (215-264)
+  were accepted and 265-500 were silently dropped. The 6 Dec 22:03
+  restart then wiped the in-memory queue, and with `last_episode = 500`
+  the monitor never re-detects the missing episodes. File-store proves
+  it: Naruto ends at S12E262 (215-226 are 720p-only manual sends,
+  227-262 all three qualities), Overgeared S1E11 only 360p.
+- Fix (`bot/services/workers/monitor.py` only): new
+  `MAX_NEW_PER_CYCLE = 10`. After sorting, if more than 10 new episodes
+  exist the list is capped to the first 10 and `new_latest` /
+  `new_season` are recomputed from the capped list (season only when the
+  entry carries one, so the single-site branches keep their own
+  `new_season`). `last_episode` now advances only past episodes actually
+  queued, so the rest are picked up by the next cycles (~10 per cycle,
+  ~238 episodes clear in a few hours in the background).
+- VPS repair (done with the deploy): with the bot STOPPED, reset
+  `multi_naruto-shippuden` in `database/main_db.pkl` to
+  `last_episode = 262`, `last_season = 12` (the last delivered episode is
+  S12E262 per file-store; episodes 215-262 are all present, so the reset
+  re-detects exactly 263-500 with no gaps and no duplicates). Must be
+  done while stopped — the running bot's in-memory db would overwrite it
+  on the next save.
+- Verified: `/tmp/test_botcheck_fixes.py` — 3 checks, 0 failed
+  (premium_check with a fake message on the REAL code path: non-premium
+  gets the premium reply, owner bypasses; top-up lookup execs the REAL
+  lines from monitor.py against the real monitored keys/names — old code
+  matched none, new code matches all three; cap execs the REAL cap lines
+  against the synthetic Naruto 263-500 backlog — 10 queued, last_ep 272,
+  season 13, next-cycle `is_new` predicate checked for gaps/dupes).
+  `py_compile` OK for both files. After pull+restart, the first monitor
+  cycle must queue Naruto 263-272 and the top-up must queue Overgeared
+  S01E11 720p/1080p (check the log for `Top-up queued`).

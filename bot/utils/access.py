@@ -7,6 +7,7 @@ import time
 
 from bot.config import COOLDOWN_TIME
 from bot.database import db, save_db
+from bot.utils.font import font
 from pyrogram import enums
 
 user_cooldowns = {}

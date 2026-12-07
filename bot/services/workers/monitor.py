@@ -90,6 +90,12 @@ TOPUP_MIN_REQUEUE = 12 * 3600
 TOPUP_MAX_PER_RUN = 3
 TOPUP_EXPECTED_QUALITIES = 3
 
+# Max episodes the monitor queues in one cycle (7 Dec 2026, Naruto
+# backlog resume). Matches MAX_BATCH (10) and stays well under the
+# 50-slot task queue, so a huge jump is worked through gradually
+# instead of overflowing the queue and dropping episodes.
+MAX_NEW_PER_CYCLE = 10
+
 _last_topup_check = 0
 
 
@@ -198,7 +204,15 @@ async def _topup_check():
                 continue
             mkey = mdata = None
             for k, d in list(db.get("monitored", {}).items()):
-                if normalize_slug(d.get("series_name", "")) == slug:
+                # 7 Dec 2026: the file-store slug is the short series slug
+                # ('overgeared'), but normalize_slug(series_name) gives
+                # 'overgeared-hindi-watch-download' (the title carries a
+                # ' — Hindi Watch/Download' suffix), so this comparison
+                # never matched and no top-up was ever queued. Match the
+                # monitored key's slug instead ('multi_<slug>' for
+                # multi-site monitors, plain <slug> otherwise).
+                key_slug = k[6:] if k.startswith("multi_") else k
+                if key_slug == slug or normalize_slug(d.get("series_name", "")) == slug:
                     mkey, mdata = k, d
                     break
             if not mdata:
@@ -346,6 +360,20 @@ async def monitor():
                         continue
 
                     new_episodes.sort(key=lambda x: x['episode'])
+                    # 7 Dec 2026: cap how many backlog episodes one cycle
+                    # queues. A big jump (Naruto 215-500) used to queue
+                    # everything at once; add_to_queue refuses past 50 and
+                    # the monitor had already saved last_episode as the
+                    # newest, so the refused episodes were lost for good
+                    # (a restart also wipes the in-memory queue). Queue at
+                    # most MAX_NEW_PER_CYCLE per cycle and only advance
+                    # last_episode past episodes actually queued, so the
+                    # rest are picked up by the next cycles.
+                    if len(new_episodes) > MAX_NEW_PER_CYCLE:
+                        new_episodes = new_episodes[:MAX_NEW_PER_CYCLE]
+                        new_latest = new_episodes[-1]['episode']
+                        if new_episodes[-1].get('season') is not None:
+                            new_season = new_episodes[-1]['season']
                     ep_nums = [ep['episode'] for ep in new_episodes]
 
                     ep_list_str = ', '.join(str(e) for e in ep_nums)
