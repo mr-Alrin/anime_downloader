@@ -7,10 +7,11 @@ How it works (verified live 4 Dec 2026):
   similarity between the query and each series title.
 - AnimeSalt has no working search (?s= returns no series links), so it
   is only tried by exact slug guess.
-- RareAnimes moved domain (corrected 5 Dec 2026): the old
-  rareanimes.app no longer serves the site — it redirects to
-  www.rareanimes.buzz, and season pages live on rareanimes.foo.
-  RAREANIMES_BASE is now https://www.rareanimes.buzz. The
+- RareAnimes moved domain (corrected 5 Dec 2026, updated 7 Dec
+  2026): the old rareanimes.app no longer serves the site, and
+  www.rareanimes.buzz now redirects to www.rareanimes.foo — the
+  season pages live on rareanimes.foo, which is now the canonical
+  base. RAREANIMES_BASE is https://www.rareanimes.foo. The
   RareAnimes step is attempted (honestly, via RareAnimesFinder)
   and fails gracefully — it is never faked.
 - A wrong slug is a 404 on both Toono and AnimeSalt, so slug guesses
@@ -37,7 +38,7 @@ __all__ = [
 
 TOONO_BASE = "https://toono.app"
 ANIMESALT_BASE = "https://animesalt.cx"
-RAREANIMES_BASE = "https://www.rareanimes.buzz"
+RAREANIMES_BASE = "https://www.rareanimes.foo"
 
 
 def slugify(name):

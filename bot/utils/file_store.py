@@ -117,6 +117,30 @@ def lookup_file_entry_exact(slug, season, episode, quality):
     return None
 
 
+def episode_delivered_to_channel(slug, season, episode, channel_id):
+    """True if ANY stored quality of this episode was uploaded to
+    this channel (any quality counts — the episode IS there, even
+    if only 360p arrived so far). Used by the monitor reconcile
+    (7 Dec 2026) to tell "seen but never delivered" apart from
+    "already in the channel"."""
+    store = _store()
+    if not store or not channel_id:
+        return False
+    try:
+        s = int(season)
+        e = int(episode)
+        cid = int(channel_id)
+    except (TypeError, ValueError):
+        return False
+    prefix = f"{normalize_slug(slug)}|s{s}e{e}|"
+    for k, v in store.items():
+        if not k.startswith(prefix):
+            continue
+        if isinstance(v, dict) and v.get("file_id") and v.get("channel_id") == cid:
+            return True
+    return False
+
+
 def drop_file_entry(key):
     store = _store()
     if key in store:

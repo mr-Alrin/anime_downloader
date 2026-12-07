@@ -1009,3 +1009,78 @@ Fix — codec check + transcode before upload:
   the E265 failed note) are not tracked by the bot and are NOT removed
   by this fix — they need a manual delete in Telegram. The fix only
   stops new ones from staying.
+
+## Telegram live test + verification fixes (7 Dec 2026, ~08:12–08:30 IST)
+User asked the assistant to use the bot on Telegram itself and fix
+anything wrong. Telegram Web (signed in as Dani) + VPS log checks
+found 6 real problems; all fixed here.
+
+1. /help -> "User Commands" popped "Something went wrong!"
+   Root cause (in the VPS log, twice): `400 MEDIA_CAPTION_TOO_LONG`
+   — HELP_USER is ~1185 UTF-16 units after font(), over Telegram's
+   1024-char media-caption limit, and /help replies are PHOTO
+   messages. ADMIN (596) and OWNER (375) fit, so only the user list
+   broke. Fix (bot/handlers/callbacks/misc.py): the help_user branch
+   now keeps the photo with a short "full list below" caption and
+   sends HELP_USER as a text message (4096-char limit) with the
+   Rename/Metadata/Back buttons.
+2. About screen showed "DEVELOPER:" with a blank value — the line
+   was blank since it was first written (commit 2fbee89). Fix
+   (bot/utils/help_text.py): Developer is now "Lula Coder" linked
+   to t.me/dr_nginx, matching the "Developed by Lula Coder" line
+   used everywhere else. No other About wording changed.
+3. Monitor failure DM spam: when a source is down, every episode
+   of a backlog fails the same way and _fail DM'd the owner once
+   per episode — 10+ identical "Download didn't work" messages
+   seen live in the DM. Fix (bot/services/workers/tasks.py): monitor
+   (auto) tasks now fail quietly (log only), exactly like top-up
+   tasks already did. Manual /anime and /batch tasks still DM their
+   failures. Monitor tasks are flagged with task.monitor = True
+   where they are queued (bot/services/workers/monitor.py).
+4. "Fresh Episodes" alert mislabelled the season: new_season is the
+   season of the NEWEST episode, so a batch starting at ep 393 was
+   announced as "Season 22" (ep 500's season) when 393 is season
+   19. Fix (monitor.py): the alert uses the first episode's season
+   (alert_season); last_season tracking is unchanged.
+5. RareAnimes domain stale: the bot output .buzz, which now
+   redirects to .foo. Verified live that
+   https://www.rareanimes.foo/overgeared/ serves the season page
+   directly. Fix: RAREANIMES_BASE is now
+   https://www.rareanimes.foo (bot/services/anime_search.py), the
+   RareAnimes fallback URL in tasks.py, and the supported-sites
+   string (also toono.in -> toono.app, dead since 5 Dec).
+6. Restart wipes the backlog (the big one): last_episode is saved
+   BEFORE the download tasks are queued, and the task queue lives
+   only in memory — so the 07:58 and 08:09 restarts wiped the
+   queued Naruto episodes while the monitor already counted
+   263-382 as seen, and it would never retry them. Fix: a new
+   hourly `_reconcile_check()` in monitor.py re-queues episodes
+   at/below last_episode that have no file-store entry for a
+   subscriber's channel (new helper episode_delivered_to_channel()
+   in bot/utils/file_store.py), max 10/run, at most one re-queue
+   per episode+channel per 6h so a source with no file is not
+   hammered. Modelled on the existing _topup_check().
+
+Why nothing has uploaded yet (measured, not guessed): Toono's
+download pages for these episodes are EMPTY — Selenium loads the
+Swift page fine (driver alive) but the liptron.php "MultiQuality -
+Download" page has exactly one link (a promo) and zero
+.download-options buttons, so there is nothing to download; the
+Juicy player read times out too. MEGA (the AnimeSalt fallback) is
+broken from this VPS: file-info worked once (347 MB for E270 480p)
+then returned None, and a direct download wrote 0 bytes in 90s
+then failed "Mismatched mac" — the MEGA API is flaky and file
+downloads do not work from this VPS IP right now (likely
+rate-limit/block). AnimeSalt has no download rows for the newest
+episodes (18x381/382). So all three sources fail for the Naruto
+backlog at the moment; the fixes above stop the spam, the wrong
+labels and the queue loss, and the reconcile retries the backlog
+as sources recover. A MEGA account login (instead of anonymous)
+would raise MEGA's limits, but that needs the user's credentials
+— not set up here.
+- Tests: /tmp/test_telegram_fixes.py, 25 checks passed
+  (caption-limit repro, handler text-message path, About value,
+  monitor quiet-fail, alert season 19 not 22, RareAnimes .foo,
+  file-store delivered check incl. cross-channel case, reconcile
+  candidate filter). `py_compile` OK for all six changed files;
+  monitor/misc/file_store modules import cleanly.

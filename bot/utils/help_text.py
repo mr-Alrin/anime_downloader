@@ -24,7 +24,7 @@ ABOUT_TEXT = """
 ›› Language: Python 3
 ›› Library: Pyrogram v2
 ›› Database: Mongo DB
-›› Developer:
+›› Developer: <a href="https://t.me/dr_nginx">Lula Coder</a>
 """
 
 CHANNELS_TEXT = """

@@ -101,7 +101,7 @@ async def _try_rareanimes_fallback(task, st):
             slug = _slug_for_task(task)
         if not slug:
             return []
-        url = f"https://www.rareanimes.buzz/{slug}/"
+        url = f"https://www.rareanimes.foo/{slug}/"
         finder = RareAnimesFinder(st)
         _title, _season, _latest, eps = await finder.get_info(url)
         if not eps:
@@ -310,6 +310,18 @@ async def process_task(task, st):
             # spam in DM for a silent quality re-check).
             if getattr(task, "topup", False):
                 print(f"   🔄 Top-up failed quietly: {msg}")
+                task.status = "failed"
+                return False
+            # Monitor (auto) tasks: the owner already gets the
+            # "Fresh Episodes" alert, and when a source is down every
+            # episode of a backlog fails the same way — one DM per
+            # failed episode spams the DM (10+ identical "Download
+            # didn't work" messages seen live 7 Dec 2026). Log it
+            # only; the missing episodes are visible in the channel
+            # (nothing arrives) and in /log, and the monitor's
+            # reconcile re-queues them.
+            if getattr(task, "monitor", False):
+                print(f"   📺 Monitor task failed quietly: {msg}")
                 task.status = "failed"
                 return False
             # DM-only: the error must never be written into the channel
@@ -575,7 +587,7 @@ async def process_task(task, st):
 ❌ **This Site Isn't Supported**
 
 🔗 Link: {task.url[:49]}...
-Sites that work: toono.in, rareanimes.buzz, animedubhindi.me, gdflix.dev
+Sites that work: toono.app, rareanimes.foo, animedubhindi.me, gdflix.dev
 """))
             task.status = "failed"
             return False

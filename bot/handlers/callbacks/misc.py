@@ -62,7 +62,24 @@ async def button_handler(c, q):
 """), reply_markup=get_start_buttons(), parse_mode=enums.ParseMode.HTML)
 
         elif data == "help_user":
-            await q.message.edit(font(HELP_USER), reply_markup=user_extra_btns)
+            # HELP_USER is ~1185 UTF-16 units — over Telegram's
+            # 1024-char media-caption limit, so editing the /help
+            # photo's caption with it fails with 400
+            # MEDIA_CAPTION_TOO_LONG (seen live 7 Dec 2026: tapping
+            # "User Commands" popped "Something went wrong!"). Keep
+            # the photo, point at the full list sent as a text
+            # message (4096-char limit) below it.
+            try:
+                await q.message.edit_caption(
+                    font("📺 <b>User Commands</b> — full list below 👇"),
+                    reply_markup=back_btn,
+                    parse_mode=enums.ParseMode.HTML,
+                )
+            except Exception:
+                pass
+            await q.message.reply_text(
+                font(HELP_USER), reply_markup=user_extra_btns
+            )
 
         elif data == "help_admin":
             if is_admin(uid) or is_owner(uid) or is_master(uid):
