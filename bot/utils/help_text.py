@@ -58,6 +58,7 @@ HELP_USER = """
 • /del NUM - Stop following an anime
 • /website - See what you're following, with details
 • /cancel - Stop the task that's running
+• /cancel all - Stop all your tasks and pause auto-download
 
 🎬 **Your Anime's Own Settings**
 • /set_channel ID NAME - Pick a channel for an anime

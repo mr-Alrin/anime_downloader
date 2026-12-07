@@ -1084,3 +1084,63 @@ would raise MEGA's limits, but that needs the user's credentials
   file-store delivered check incl. cross-channel case, reconcile
   candidate filter). `py_compile` OK for all six changed files;
   monitor/misc/file_store modules import cleanly.
+
+## /cancel fix + auto-download off (7 Dec 2026, ~09:18–09:30 IST)
+
+User: "/cancel kaam ni karo" (screenshot: /cancel sent twice 09:17,
+no reply at all, monitor still on "GETTING EPISODE 29x"), then
+"ye apne aap episode mei lag jane wala hatao or normal karo" —
+remove the thing that automatically latches onto episodes and
+make it normal (manual downloads only).
+
+Root cause (from the VPS log, not guessed): `cmd_cancel` (no args)
+builds ONE message listing ALL the user's active tasks. With the
+Naruto backlog dozens of monitor tasks were queued, so the message
+exceeded Telegram's 4096-char limit and raised
+`MessageTooLong` — twice in the log, at cancel.py:104, matching
+the user's two /cancel attempts. Pyrogram logs "Unexpected
+exception raised in MessageHandler" and the user sees nothing.
+So /cancel never replied and nothing was stopped.
+
+Fix, in `bot/handlers/users/cancel.py`:
+- The task list is paginated: at most 8 tasks per message (well
+  under 4096 chars). If more, it says "…and N more active tasks"
+  and points at `/cancel all`. /cancel always replies now.
+- New `/cancel all`: stops EVERY active task of the user
+  (owner/admin: every active task) in one command, and pauses
+  monitoring for the anime those tasks belong to, so the monitor
+  does not queue the next batch right after. The reply names the
+  paused anime and says `/set_monitor <name>` starts it again.
+  Task -> monitor-key mapping uses the content_key prefix
+  ('<key>_ep<ep>_<uid>', incl. top-up/reconcile tasks), falling
+  back to the task's series slug; manual tasks match nothing.
+- Single `/cancel <id>` unchanged. Help text gains a
+  "/cancel all" line (HELP_USER is now 2490 UTF-16 units after
+  font(), still under the 4096 text-message limit; it is sent as
+  a text message since the caption fix).
+
+Monitor pause, in `bot/services/workers/monitor.py`: the monitor
+loop, `_topup_check` and `_reconcile_check` all skip entries with
+`data.get('paused')`. A paused anime is fully quiet — no new
+episodes queued, no top-ups, no reconcile re-queues.
+Resume: `/set_monitor` clears the pause for that anime
+(`bot/handlers/users/anime.py` multi path and
+`bot/handlers/users/monitor.py` single-site path, both the
+"already following" and the "added you" branches); a fresh
+monitor entry is unpaused by default.
+
+Deploy note: the code only makes the monitor RESPECT the flag.
+To actually turn the auto-download off on the live bot, the
+deploy also sets `paused=True` on EVERY `db['monitored']` entry
+in the VPS pickle while the bot is stopped, then restarts. After
+that the bot is "normal": manual /anime, /batch, direct links
+and /l0 still work; nothing auto-downloads. The restart itself
+also stops the currently running downloads (in-memory queue is
+wiped) and the paused entries stop the monitor re-queueing them.
+- Tests: /tmp/test_cancel_fix.py, 23 checks passed (pagination
+  under 4096 with 25 tasks, first 8 shown + "17 more" + /cancel
+  all hint, /cancel all stops 7 tasks and pauses exactly the two
+  anime with tasks, overgeared NOT paused, task->key mapping
+  incl. top-up and manual->None, single /cancel <id>, no-task
+  reply, monitor paused skips in all three loops).
+  `py_compile` OK for all five changed files.

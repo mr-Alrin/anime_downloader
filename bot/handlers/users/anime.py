@@ -605,6 +605,15 @@ async def _pick_monitor_candidate(c, m, uid, idx):
     intv = db.get("users", {}).get(uid, {}).get("interval", 3)
     for k, d in db.get("monitored", {}).items():
         if k == key and any(s.get("user_id") == uid for s in d.get("subscribers", [])):
+            if d.get("paused"):
+                # Was paused by /cancel all — running /set_monitor again
+                # resumes it.
+                d["paused"] = False
+                save_db()
+                return await send_screen(c, m.chat.id, font(_screen(
+                    "Watching Again",
+                    f"Show: `{title}`\n\nI will check for new episodes again.",
+                )), reply_markup=_nav_kb())
             return await send_screen(c, m.chat.id, font(_screen(
                 "Already Watching",
                 f"Show: `{title}`\n\nYou are already watching it.",

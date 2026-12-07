@@ -217,6 +217,8 @@ async def _topup_check():
                 continue
             mkey = mdata = None
             for k, d in list(db.get("monitored", {}).items()):
+                if d.get("paused"):
+                    continue
                 # 7 Dec 2026: the file-store slug is the short series slug
                 # ('overgeared'), but normalize_slug(series_name) gives
                 # 'overgeared-hindi-watch-download' (the title carries a
@@ -290,6 +292,8 @@ async def _reconcile_check():
             retry = {}
         done = 0
         for key, data in list(db.get("monitored", {}).items()):
+            if data.get("paused"):
+                continue
             if done >= RECONCILE_MAX_PER_RUN:
                 break
             if data.get("site_key") != "multi":
@@ -383,6 +387,12 @@ async def monitor():
 
             for key, data in list(db.get('monitored', {}).items()):
                 try:
+                    # Paused (7 Dec 2026): /cancel all pauses monitoring
+                    # for an anime so the monitor does not queue the next
+                    # batch right after the user stopped it. /set_monitor
+                    # clears the pause.
+                    if data.get('paused'):
+                        continue
                     intv = data.get('interval', 3)
                     lc = data.get('last_check', 0)
 

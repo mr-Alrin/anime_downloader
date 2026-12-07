@@ -161,6 +161,10 @@ I work with: toono.app, rareanimes.buzz, animedubhindi.me
             if k == key:
                 for sub in d['subscribers']:
                     if sub['user_id'] == uid:
+                        if d.get('paused'):
+                            d['paused'] = False
+                            save_db()
+                            return await msg.edit(font(f"✅ **Watching again:** {title}"))
                         return await msg.edit(font(f"⚠️ **You already follow:** {title}"))
 
 
@@ -172,7 +176,9 @@ I work with: toono.app, rareanimes.buzz, animedubhindi.me
 
             if not any(s['user_id'] == uid for s in db['monitored'][key]['subscribers']):
                 db['monitored'][key]['subscribers'].append({'user_id': uid, 'chat_id': m.chat.id})
-                save_db()
+            if db['monitored'][key].get('paused'):
+                db['monitored'][key]['paused'] = False
+            save_db()
             return await msg.edit(font(f"✅ **Added you to:** {title}"))
 
         db['monitored'][key] = {
